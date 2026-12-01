@@ -2910,6 +2910,13 @@ function showIgAccountLimitPause() {
     const errorEl = $('#ig-limit-account-error');
     if (usable.length === 0) {
       errorEl.classList.add('hidden');
+      // Truly nothing left to switch to. A combi session still has its
+      // LinkedIn leg waiting ("Continue to LinkedIn leads" above already
+      // handles that one) — but a plain Instagram session had no escape
+      // hatch here at all otherwise, leaving the user stuck on this screen
+      // forever instead of the session finishing the same way it would if
+      // the daily goal had simply been reached with no account left.
+      if (!state.combi) finishInstagramPortion();
       return;
     }
     applyAccountSelectionValidation(select, $('#ig-limit-continue-btn'), errorEl);
