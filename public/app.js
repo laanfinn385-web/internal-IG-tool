@@ -4258,16 +4258,6 @@ $('#st-platform-tabs').addEventListener('click', (e) => {
   loadAnalyticsSendTimes();
 });
 
-let stHourMetric = 'replyRate';
-$('#st-hour-metric-tabs').addEventListener('click', (e) => {
-  const btn = e.target.closest('.range-tab');
-  if (!btn) return;
-  $all('#st-hour-metric-tabs .range-tab').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  stHourMetric = btn.dataset.metric;
-  if (stLastData) renderHourChart(stLastData.hourBuckets, stHourMetric);
-});
-
 let stLastData = null;
 
 async function loadAnalyticsSendTimes() {
@@ -4291,13 +4281,13 @@ async function loadAnalyticsSendTimes() {
     }
     $('#st-pct-best-window').textContent = pctText(data.pctInBestWindow);
 
-    renderHourChart(data.hourBuckets, stHourMetric);
+    renderHourChart(data.hourBuckets, data.avgReplyRate);
     renderHeatmap(data.heatmap);
     renderHistoryChart(data.sendingHistory);
     renderDailyReplyChart(data.dailyReplyRate);
-    renderBucketCards(data.bucketStats);
+    renderBucketCards(data.bucketStats, data.avgReplyRate);
     renderWeekdayChart(data.replyRateByWeekday, data.bestWeekday, 'st-weekday-chart');
-    $('#st-recommendations').innerHTML = (data.recommendations || []).map(r => `<li>${escapeHtml(r)}</li>`).join('') || '<li class="muted">Not enough data yet to call anything out.</li>';
+    renderRecommendations('st-recommendations', data.recommendations);
   } catch (e) {
     console.error('Failed to load send times', e);
   }
@@ -4305,25 +4295,78 @@ async function loadAnalyticsSendTimes() {
 
 function rateOfClient(num, denom) { return denom > 0 ? Math.round((num / denom) * 1000) / 10 : null; }
 
-function renderHourChart(hourBuckets, metric) {
+// Shared two-line rule-based list (bold title + lighter detail) — each
+// string is "{title} — {detail}", the same em-dash separator every
+// rule-based string this tab generates already uses. `bulletFn` draws
+// either a numbered circle (Send times' "What to change") or a small dot
+// (Account health's "What the data says").
+function renderRuleBasedList(targetId, items, bulletFn) {
+  const el = $('#' + targetId);
+  if (!items || items.length === 0) {
+    el.innerHTML = '<p class="muted">Not enough data yet to call anything out.</p>';
+    return;
+  }
+  el.innerHTML = items.map((r, i) => {
+    const sep = r.indexOf(' — ');
+    const title = sep === -1 ? r : r.slice(0, sep);
+    const detail = sep === -1 ? '' : r.slice(sep + 3);
+    return `
+      <div class="st-rec-row">
+        ${bulletFn(i)}
+        <div class="st-rec-body">
+          <span class="st-rec-title">${escapeHtml(title)}</span>
+          ${detail ? `<span class="st-rec-detail">${escapeHtml(detail)}</span>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderRecommendations(targetId, recommendations) {
+  renderRuleBasedList(targetId, recommendations, i => `<span class="st-rec-badge">${i + 1}</span>`);
+}
+
+function renderHourChart(hourBuckets, avgReplyRate) {
   const el = $('#st-hour-chart');
-  if (!hourBuckets) { el.innerHTML = ''; return; }
-  const values = hourBuckets.map(h => h[metric] || 0);
-  const max = Math.max(1, ...values);
+  const volumeEl = $('#st-hour-volume-row');
+  const legendEl = $('#st-hour-legend');
+  const lineEl = $('#st-avg-line');
+  if (!hourBuckets) { el.innerHTML = ''; volumeEl.innerHTML = ''; legendEl.innerHTML = ''; return; }
+
+  legendEl.innerHTML = `
+    <span class="chart-legend-item"><span class="chart-legend-dot" style="background:var(--accent)"></span>Top 3 hours</span>
+    <span class="chart-legend-item"><span class="chart-legend-dot" style="background:#a0522d"></span>Weakest 3 hours</span>
+    <span class="chart-legend-item"><span class="chart-legend-dot ring" style="color:var(--muted)"></span>Other hours</span>
+    <span class="chart-legend-item"><span class="chart-legend-dot ring" style="color:var(--card-bg-alt)"></span>Under 10 sends</span>
+    <span class="chart-legend-item"><span class="chart-legend-dash" style="color:var(--text)"></span>Average ${pctText(avgReplyRate)}</span>
+  `;
+
+  const max = Math.max(1, ...hourBuckets.map(h => h.replyRate || 0));
   const sorted = hourBuckets.filter(h => h.sends >= 10).slice().sort((a, b) => (b.replyRate ?? -1) - (a.replyRate ?? -1));
   const top3 = new Set(sorted.slice(0, 3).map(h => h.hour));
   const weak3 = new Set(sorted.slice(-3).map(h => h.hour));
+  const BAR_MAX = 110;
   el.innerHTML = hourBuckets.map(h => {
-    const v = h[metric] || 0;
-    const height = Math.max(3, (v / max) * 110);
-    const cls = metric === 'sends' ? '' : (top3.has(h.hour) ? ' best' : weak3.has(h.hour) ? ' weak' : h.sends < 10 ? ' thin' : '');
-    const val = metric === 'sends' ? h.sends : pctText(h[metric]);
+    const height = Math.max(3, ((h.replyRate || 0) / max) * BAR_MAX);
+    const cls = top3.has(h.hour) ? ' best' : weak3.has(h.hour) ? ' weak' : h.sends < 10 ? ' thin' : '';
     return `
       <div class="st-hour-col" title="${h.hour}:00 — ${h.sends} sent, ${pctText(h.replyRate)} reply rate">
-        <span class="st-hour-val">${h.sends > 0 ? val : ''}</span>
+        <span class="st-hour-val">${h.sends > 0 ? pctText(h.replyRate) : ''}</span>
         <div class="st-hour-bar${cls}" style="height:${height}px"></div>
         ${h.hour % 2 === 0 ? `<span class="st-hour-label">${String(h.hour).padStart(2, '0')}</span>` : '<span class="st-hour-label"></span>'}
       </div>`;
+  }).join('');
+
+  if (avgReplyRate !== null && avgReplyRate !== undefined) {
+    lineEl.style.bottom = `${16 + Math.min(BAR_MAX, (avgReplyRate / max) * BAR_MAX)}px`;
+    lineEl.classList.remove('hidden');
+  } else {
+    lineEl.classList.add('hidden');
+  }
+
+  const maxSends = Math.max(1, ...hourBuckets.map(h => h.sends));
+  volumeEl.innerHTML = hourBuckets.map(h => {
+    const height = Math.max(2, (h.sends / maxSends) * 40);
+    return `<div class="st-hour-vol-col" title="${h.hour}:00 — ${h.sends} sent"><div class="st-hour-vol-bar" style="height:${height}px"></div></div>`;
   }).join('');
 }
 
@@ -4338,6 +4381,7 @@ function renderHeatmap(heatmap) {
   if (!heatmap) { el.innerHTML = ''; return; }
   const allRates = heatmap.flat().filter(c => c.sends >= 4 && c.replyRate !== null).map(c => c.replyRate);
   const maxRate = Math.max(1, ...allRates);
+  $('#st-heatmap-max').textContent = pctText(Math.round(maxRate * 10) / 10);
   const hourHeaders = Array.from({ length: 24 }, (_, h) => h % 3 === 0 ? `<span>${String(h).padStart(2, '0')}</span>` : '<span></span>').join('');
   el.innerHTML = `
     <div class="st-heatmap-grid">
@@ -4395,17 +4439,19 @@ function renderHistoryChart(history) {
 function renderDailyReplyChart(series) {
   const svg = $('#st-daily-reply-chart');
   svg.innerHTML = '';
+  $('#st-daily-reply-tooltip').classList.add('hidden');
   if (!series || series.length === 0) return;
-  const W = 800, H = 260, PAD = 30;
+  const W = 800, H = 260, PAD_LEFT = 38, PAD_RIGHT = 10, PAD_TOP = 14, PAD_BOTTOM = 26;
   const values = series.flatMap(s => [s.replyRate, s.rollingAvg]).filter(v => v !== null && v !== undefined);
-  const max = Math.max(5, ...values);
-  const stepX = series.length > 1 ? (W - PAD * 2) / (series.length - 1) : 0;
+  const max = niceAxisMax(Math.max(5, ...values));
+  const stepX = series.length > 1 ? (W - PAD_LEFT - PAD_RIGHT) / (series.length - 1) : 0;
+  drawPctYAxis(svg, max, W, H, PAD_LEFT, PAD_RIGHT, PAD_TOP, PAD_BOTTOM);
   function pathFor(key) {
     let d = '';
     series.forEach((s, i) => {
       const v = s[key];
       if (v === null || v === undefined) return;
-      const x = PAD + i * stepX, y = H - PAD - (v / max) * (H - PAD * 2);
+      const x = PAD_LEFT + i * stepX, y = H - PAD_BOTTOM - (v / max) * (H - PAD_TOP - PAD_BOTTOM);
       d += (d ? ' L ' : 'M ') + x + ' ' + y;
     });
     return d;
@@ -4423,11 +4469,14 @@ function renderDailyReplyChart(series) {
   avgPath.setAttribute('stroke-width', '1.5');
   avgPath.setAttribute('stroke-dasharray', '4 3');
   svg.appendChild(avgPath);
+  attachLineChartHover(svg, $('#st-daily-reply-tooltip'), series, stepX, PAD_LEFT, H, s =>
+    `Reply ${pctText(s.replyRate)} · 7-day avg ${pctText(s.rollingAvg)}<span class="tooltip-sub">${escapeHtml(s.date.slice(5))}</span>`
+  );
   series.forEach((s, i) => {
     if (i % 5 !== 0) return;
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    text.setAttribute('x', PAD + i * stepX);
-    text.setAttribute('y', H - PAD + 14);
+    text.setAttribute('x', PAD_LEFT + i * stepX);
+    text.setAttribute('y', H - PAD_BOTTOM + 16);
     text.setAttribute('text-anchor', 'middle');
     text.setAttribute('font-size', '9');
     text.setAttribute('fill', 'var(--muted)');
@@ -4436,15 +4485,23 @@ function renderDailyReplyChart(series) {
   });
 }
 
-function renderBucketCards(buckets) {
+const TIME_BUCKET_COLORS = { morning: '#a8c7fa', afternoon: '#2f6fed', evening: 'var(--accent)', night: '#4a4a4a' };
+
+function renderBucketCards(buckets, avgReplyRate) {
   const el = $('#st-bucket-cards');
   if (!buckets) { el.innerHTML = ''; return; }
-  el.innerHTML = buckets.map(b => `
+  el.innerHTML = buckets.map(b => {
+    const vsAvg = (b.replyRate !== null && avgReplyRate) ? Math.round(((b.replyRate - avgReplyRate) / avgReplyRate) * 100) : null;
+    const vsText = vsAvg === null ? '' : `${vsAvg > 0 ? '+' : ''}${vsAvg}% vs average`;
+    const vsCls = vsAvg === null ? '' : vsAvg > 0 ? 'positive' : vsAvg < 0 ? 'negative' : '';
+    return `
     <div class="card an-tile">
-      <span class="muted">${escapeHtml(b.label)} <span style="font-weight:400;">${escapeHtml(b.range)}</span></span>
+      <span class="muted"><span class="chart-legend-dot" style="background:${TIME_BUCKET_COLORS[b.bucket] || 'var(--muted)'}"></span> ${escapeHtml(b.label)} <span style="font-weight:400;">${escapeHtml(b.range)}</span></span>
       <span class="an-tile-value">${b.sends > 0 ? pctText(b.replyRate) : '–'}</span>
-      <span class="an-tile-delta">${b.sends === 0 ? 'Too few sends' : `${pctText(b.pctOfSends)} of sends · ${b.sends} sent · ${pctText(b.positiveReplyRate)} positive`}</span>
-    </div>`).join('');
+      <span class="an-tile-delta ${vsCls}">${b.sends === 0 ? 'Too few sends' : vsText}</span>
+      <span class="muted" style="font-size:0.78rem;">${b.sends === 0 ? '' : `${pctText(b.pctOfSends)} of sends · ${b.sends} sent · ${pctText(b.positiveReplyRate)} positive`}</span>
+    </div>`;
+  }).join('');
 }
 
 let auRange = 'month';
@@ -4665,6 +4722,7 @@ async function loadAccountHealthDetail() {
       $('#ah-score-breakdown').innerHTML = '';
       $('#ah-last14-body').innerHTML = '';
       renderAhEventLog(data.eventLog || []);
+      renderAhBestHours([]);
       return;
     }
 
@@ -4688,7 +4746,7 @@ async function loadAccountHealthDetail() {
     $('#ah-stat-prr-delta').className = 'an-tile-delta ' + prrd.cls;
     $('#ah-stat-appts').textContent = data.stats.appointmentsSet;
 
-    $('#ah-what-data-says').innerHTML = (data.whatDataSays || []).map(s => `<li>${escapeHtml(s)}</li>`).join('') || '<li class="muted">Nothing notable this period.</li>';
+    renderRuleBasedList('ah-what-data-says', data.whatDataSays, () => '<span class="st-rec-dot"></span>');
     $('#ah-what-to-do').textContent = (data.whatToDo || [])[0] || '';
 
     renderAhWeeklyReplyChart(data.weeklySeries, data.earlyBaselineRate);
@@ -4710,9 +4768,34 @@ async function loadAccountHealthDetail() {
       </tr>`).join('');
 
     renderAhEventLog(data.eventLog || []);
+    renderAhBestHours(data.hourBuckets || []);
   } catch (e) {
     alert(`Could not load this account's health: ${e.message}`);
   }
+}
+
+function renderAhBestHours(hourBuckets) {
+  const el = $('#ah-best-hours-heatmap');
+  const subEl = $('#ah-best-hours-sub');
+  if (!hourBuckets || hourBuckets.length === 0) { el.innerHTML = ''; subEl.textContent = ''; return; }
+  const maxRate = Math.max(1, ...hourBuckets.filter(h => h.sends >= 4 && h.replyRate !== null).map(h => h.replyRate));
+  const hourHeaders = Array.from({ length: 24 }, (_, h) => h % 3 === 0 ? `<span>${String(h).padStart(2, '0')}</span>` : '<span></span>').join('');
+  el.innerHTML = `
+    <div class="st-heatmap-grid">
+      <div class="st-heatmap-row">
+        <span class="st-heatmap-day"></span>
+        ${hourBuckets.map(h => {
+          const thin = h.sends < 4;
+          const color = thin ? 'var(--card-bg-alt)' : heatColor(h.replyRate, maxRate);
+          return `<span class="st-heatmap-cell" style="background:${color}" title="${String(h.hour).padStart(2, '0')}:00 — ${h.sends} sent, ${pctText(h.replyRate)} reply rate"></span>`;
+        }).join('')}
+      </div>
+      <div class="st-heatmap-row st-heatmap-header"><span></span>${hourHeaders}</div>
+    </div>`;
+  const top3 = hourBuckets.filter(h => h.sends >= 4).slice().sort((a, b) => (b.replyRate ?? -1) - (a.replyRate ?? -1)).slice(0, 3);
+  subEl.textContent = top3.length > 0
+    ? `Top hours: ${top3.map(h => `${String(h.hour).padStart(2, '0')}:00 (${pctText(h.replyRate)})`).join(' · ')}`
+    : 'Not enough data yet.';
 }
 
 const AH_EVENT_LABELS = { action_block: 'Action block', login_challenge: 'Instagram login challenge', account_added: 'Account added' };
@@ -4764,39 +4847,52 @@ $('#ah-log-event-confirm-btn').addEventListener('click', async () => {
 function renderAhWeeklyReplyChart(series, baseline) {
   const svg = $('#ah-weekly-reply-chart');
   svg.innerHTML = '';
+  $('#ah-weekly-reply-tooltip').classList.add('hidden');
   if (!series || series.length === 0) return;
-  const W = 800, H = 260, PAD = 30;
-  const values = series.map(s => s.replyRate).filter(v => v !== null && v !== undefined);
-  const max = Math.max(5, baseline || 0, ...values);
-  const stepX = series.length > 1 ? (W - PAD * 2) / (series.length - 1) : 0;
-  let d = '';
-  series.forEach((s, i) => {
-    if (s.replyRate === null || s.replyRate === undefined) return;
-    const x = PAD + i * stepX, y = H - PAD - (s.replyRate / max) * (H - PAD * 2);
-    d += (d ? ' L ' : 'M ') + x + ' ' + y;
-  });
-  if (d) {
+  const W = 800, H = 260, PAD_LEFT = 38, PAD_RIGHT = 10, PAD_TOP = 14, PAD_BOTTOM = 26;
+  const values = series.flatMap(s => [s.replyRate, s.positiveReplyRate]).filter(v => v !== null && v !== undefined);
+  const max = niceAxisMax(Math.max(5, baseline || 0, ...values));
+  const stepX = series.length > 1 ? (W - PAD_LEFT - PAD_RIGHT) / (series.length - 1) : 0;
+  drawPctYAxis(svg, max, W, H, PAD_LEFT, PAD_RIGHT, PAD_TOP, PAD_BOTTOM);
+
+  function pathFor(key, color) {
+    let d = '';
+    series.forEach((s, i) => {
+      const v = s[key];
+      if (v === null || v === undefined) return;
+      const x = PAD_LEFT + i * stepX, y = H - PAD_BOTTOM - (v / max) * (H - PAD_TOP - PAD_BOTTOM);
+      d += (d ? ' L ' : 'M ') + x + ' ' + y;
+    });
+    if (!d) return;
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', d);
     path.setAttribute('fill', 'none');
-    path.setAttribute('stroke', 'var(--accent)');
+    path.setAttribute('stroke', color);
     path.setAttribute('stroke-width', '2.5');
     svg.appendChild(path);
   }
+  pathFor('replyRate', 'var(--accent)');
+  pathFor('positiveReplyRate', '#2f6fed');
+
   if (baseline !== null && baseline !== undefined) {
-    const y = H - PAD - (baseline / max) * (H - PAD * 2);
+    const y = H - PAD_BOTTOM - (baseline / max) * (H - PAD_TOP - PAD_BOTTOM);
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    line.setAttribute('x1', PAD); line.setAttribute('x2', W - PAD);
+    line.setAttribute('x1', PAD_LEFT); line.setAttribute('x2', W - PAD_RIGHT);
     line.setAttribute('y1', y); line.setAttribute('y2', y);
     line.setAttribute('stroke', 'var(--muted)');
     line.setAttribute('stroke-width', '1.5');
     line.setAttribute('stroke-dasharray', '5 4');
     svg.appendChild(line);
   }
+
+  attachLineChartHover(svg, $('#ah-weekly-reply-tooltip'), series, stepX, PAD_LEFT, H, s =>
+    `Reply ${pctText(s.replyRate)} · Positive ${pctText(s.positiveReplyRate)}<span class="tooltip-sub">${escapeHtml(s.weekStart.slice(5))}</span>`
+  );
+
   series.forEach((s, i) => {
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    text.setAttribute('x', PAD + i * stepX);
-    text.setAttribute('y', H - PAD + 14);
+    text.setAttribute('x', PAD_LEFT + i * stepX);
+    text.setAttribute('y', H - PAD_BOTTOM + 16);
     text.setAttribute('text-anchor', 'middle');
     text.setAttribute('font-size', '9');
     text.setAttribute('fill', 'var(--muted)');
@@ -4807,10 +4903,12 @@ function renderAhWeeklyReplyChart(series, baseline) {
 
 function renderAhWeeklySendsChart(series, cap) {
   const el = $('#ah-weekly-sends-chart');
-  if (!series || series.length === 0) { el.innerHTML = ''; return; }
+  const lineEl = $('#ah-weekly-sends-cap-line');
+  if (!series || series.length === 0) { el.innerHTML = ''; lineEl.classList.add('hidden'); return; }
+  const BAR_MAX = 100;
   const max = Math.max(1, cap || 0, ...series.map(s => s.sends));
   el.innerHTML = series.map(s => {
-    const h = Math.max(2, (s.sends / max) * 100);
+    const h = Math.max(2, (s.sends / max) * BAR_MAX);
     return `
       <div class="st-hour-col" title="${escapeHtml(s.weekStart)} — ${s.sends} sent">
         <span class="st-hour-val">${s.sends}</span>
@@ -4818,6 +4916,12 @@ function renderAhWeeklySendsChart(series, cap) {
         <span class="st-hour-label">${escapeHtml(s.weekStart.slice(5))}</span>
       </div>`;
   }).join('');
+  if (cap) {
+    lineEl.style.bottom = `${16 + Math.min(BAR_MAX, (cap / max) * BAR_MAX)}px`;
+    lineEl.classList.remove('hidden');
+  } else {
+    lineEl.classList.add('hidden');
+  }
 }
 
 // ---------- Analytics CSV export ----------
@@ -4989,24 +5093,83 @@ function renderOverviewTiles(data) {
 
 const WEEKDAY_FULL = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
 
+// ---------- Shared line-chart chrome (y-axis, hover columns) ----------
+// Every line chart in the mockup has a quarter-step percent axis (0/25/50/
+// 75/100% of a "nice" max, not the raw data max) and a full hover-column
+// tooltip — used by Overview's reply-rate-over-time, Send times' daily
+// reply rate, and Account health's weekly reply rate charts.
+function niceAxisMax(dataMax) {
+  return Math.max(25, Math.ceil(dataMax / 5) * 5);
+}
+
+function drawPctYAxis(svg, max, W, H, padLeft, padRight, padTop, padBottom) {
+  for (let i = 0; i <= 4; i++) {
+    const frac = i / 4;
+    const y = H - padBottom - frac * (H - padTop - padBottom);
+    const val = Math.round(max * frac * 10) / 10;
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', padLeft); line.setAttribute('x2', W - padRight);
+    line.setAttribute('y1', y); line.setAttribute('y2', y);
+    line.setAttribute('stroke', 'var(--card-bg-alt)');
+    line.setAttribute('stroke-width', '1');
+    svg.appendChild(line);
+    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', padLeft - 8);
+    text.setAttribute('y', y + 3);
+    text.setAttribute('text-anchor', 'end');
+    text.setAttribute('font-size', '9');
+    text.setAttribute('fill', 'var(--muted)');
+    text.textContent = val + '%';
+    svg.appendChild(text);
+  }
+}
+
+// One invisible hit-column per data point, spanning the chart's full
+// height — hovering anywhere in that point's slice shows its tooltip,
+// positioned in CSS pixels (the SVG itself is scaled by the browser via
+// viewBox, so a raw SVG-unit coordinate would land in the wrong place).
+function attachLineChartHover(svg, tooltipEl, series, stepX, padLeft, H, formatTooltip) {
+  const viewBoxW = Number(svg.getAttribute('viewBox').split(' ')[2]);
+  series.forEach((s, i) => {
+    const x = padLeft + i * stepX;
+    const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    hit.setAttribute('x', Math.max(0, x - stepX / 2));
+    hit.setAttribute('y', 0);
+    hit.setAttribute('width', Math.max(stepX, 4));
+    hit.setAttribute('height', H);
+    hit.setAttribute('fill', 'transparent');
+    hit.addEventListener('mouseenter', () => {
+      const scale = svg.getBoundingClientRect().width / viewBoxW;
+      tooltipEl.innerHTML = formatTooltip(s);
+      tooltipEl.style.left = `${x * scale}px`;
+      tooltipEl.style.top = '0px';
+      tooltipEl.classList.remove('hidden');
+    });
+    hit.addEventListener('mouseleave', () => tooltipEl.classList.add('hidden'));
+    svg.appendChild(hit);
+  });
+}
+
 function renderReplyRateChart(series) {
   const svg = $('#an-reply-rate-chart');
   svg.innerHTML = '';
   $('#an-reply-rate-tooltip').classList.add('hidden');
   if (!series || series.length === 0) return;
 
-  const W = 800, H = 300, PAD = 30;
+  const W = 800, H = 280, PAD_LEFT = 38, PAD_RIGHT = 10, PAD_TOP = 14, PAD_BOTTOM = 26;
   const values = series.flatMap(s => [s.replyRate, s.positiveReplyRate]).filter(v => v !== null && v !== undefined);
-  const max = Math.max(5, ...values);
-  const stepX = series.length > 1 ? (W - PAD * 2) / (series.length - 1) : 0;
+  const max = niceAxisMax(Math.max(5, ...values));
+  const stepX = series.length > 1 ? (W - PAD_LEFT - PAD_RIGHT) / (series.length - 1) : 0;
+
+  drawPctYAxis(svg, max, W, H, PAD_LEFT, PAD_RIGHT, PAD_TOP, PAD_BOTTOM);
 
   function pathFor(key) {
     let d = '';
     series.forEach((s, i) => {
       const v = s[key];
       if (v === null || v === undefined) return;
-      const x = PAD + i * stepX;
-      const y = H - PAD - (v / max) * (H - PAD * 2);
+      const x = PAD_LEFT + i * stepX;
+      const y = H - PAD_BOTTOM - (v / max) * (H - PAD_TOP - PAD_BOTTOM);
       d += (d ? ' L ' : 'M ') + x + ' ' + y;
     });
     return d;
@@ -5023,11 +5186,15 @@ function renderReplyRateChart(series) {
     svg.appendChild(path);
   });
 
+  attachLineChartHover(svg, $('#an-reply-rate-tooltip'), series, stepX, PAD_LEFT, H, s =>
+    `Reply ${pctText(s.replyRate)} · Positive ${pctText(s.positiveReplyRate)}<span class="tooltip-sub">${escapeHtml(s.label)}</span>`
+  );
+
   series.forEach((s, i) => {
     if (series.length > 15 && i % Math.ceil(series.length / 15) !== 0) return;
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    text.setAttribute('x', PAD + i * stepX);
-    text.setAttribute('y', H - PAD + 14);
+    text.setAttribute('x', PAD_LEFT + i * stepX);
+    text.setAttribute('y', H - PAD_BOTTOM + 16);
     text.setAttribute('text-anchor', 'middle');
     text.setAttribute('font-size', '9');
     text.setAttribute('fill', 'var(--muted)');
