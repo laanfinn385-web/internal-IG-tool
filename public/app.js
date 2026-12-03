@@ -4223,11 +4223,227 @@ $('#analytics-mode-tabs').addEventListener('click', (e) => {
   btn.classList.add('active');
   const mode = btn.dataset.mode;
   $('#analytics-overview-section').classList.toggle('hidden', mode !== 'overview');
+  $('#analytics-send-times-section').classList.toggle('hidden', mode !== 'send-times');
   $('#analytics-openers-section').classList.toggle('hidden', mode !== 'openers');
   $('#analytics-accounts-section').classList.toggle('hidden', mode !== 'accounts');
+  if (mode === 'send-times') loadAnalyticsSendTimes();
   if (mode === 'openers') loadAnalyticsOpeners();
   if (mode === 'accounts') loadAnalyticsAccounts();
 });
+
+$('#an-weekday-cta-btn').addEventListener('click', () => {
+  $('#analytics-mode-tabs [data-mode="send-times"]').click();
+});
+
+let stRange = 'week';
+let stPlatform = 'all';
+
+$('#st-range-tabs').addEventListener('click', (e) => {
+  const tab = e.target.closest('.range-tab');
+  if (!tab) return;
+  $all('#st-range-tabs .range-tab').forEach(t => t.classList.remove('active'));
+  tab.classList.add('active');
+  stRange = tab.dataset.range;
+  loadAnalyticsSendTimes();
+});
+
+$('#st-platform-tabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('.range-tab');
+  if (!btn) return;
+  $all('#st-platform-tabs .range-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  stPlatform = btn.dataset.platform;
+  loadAnalyticsSendTimes();
+});
+
+let stHourMetric = 'replyRate';
+$('#st-hour-metric-tabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('.range-tab');
+  if (!btn) return;
+  $all('#st-hour-metric-tabs .range-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  stHourMetric = btn.dataset.metric;
+  if (stLastData) renderHourChart(stLastData.hourBuckets, stHourMetric);
+});
+
+let stLastData = null;
+
+async function loadAnalyticsSendTimes() {
+  try {
+    const data = await fetchJson(`/api/analytics/send-times?range=${stRange}&platform=${stPlatform}`);
+    stLastData = data;
+    $('#st-sub').textContent = `Every number here comes from ${data.totalSends} sends in this period. Hours are in your own time zone. A reply counts when the lead answers any message of the sequence.`;
+
+    if (data.bestWindow) {
+      const endHour = (data.bestWindow.startHour + 3) % 24;
+      $('#st-best-window').textContent = `${String(data.bestWindow.startHour).padStart(2, '0')}:00 – ${String(endHour).padStart(2, '0')}:00`;
+      $('#st-best-window-sub').textContent = `${pctText(data.bestWindow.replyRate)} reply rate, ${data.avgReplyRate != null ? Math.round((data.bestWindow.replyRate / data.avgReplyRate) * 10) / 10 : '–'}× your ${pctText(data.avgReplyRate)} average`;
+    } else {
+      $('#st-best-window').textContent = '–';
+      $('#st-best-window-sub').textContent = '';
+    }
+    if (data.busiestWindow) {
+      const endHour = (data.busiestWindow.startHour + 3) % 24;
+      $('#st-busiest-window').textContent = `${String(data.busiestWindow.startHour).padStart(2, '0')}:00 – ${String(endHour).padStart(2, '0')}:00`;
+      $('#st-busiest-window-sub').textContent = `${pctText(data.busiestWindow.replyRate)} reply rate on ${pctText(rateOfClient(data.busiestWindow.sends, data.totalSends))} of your sends`;
+    }
+    $('#st-pct-best-window').textContent = pctText(data.pctInBestWindow);
+
+    renderHourChart(data.hourBuckets, stHourMetric);
+    renderHeatmap(data.heatmap);
+    renderHistoryChart(data.sendingHistory);
+    renderDailyReplyChart(data.dailyReplyRate);
+    renderBucketCards(data.bucketStats);
+    renderWeekdayChart(data.replyRateByWeekday, data.bestWeekday, 'st-weekday-chart');
+    $('#st-recommendations').innerHTML = (data.recommendations || []).map(r => `<li>${escapeHtml(r)}</li>`).join('') || '<li class="muted">Not enough data yet to call anything out.</li>';
+  } catch (e) {
+    console.error('Failed to load send times', e);
+  }
+}
+
+function rateOfClient(num, denom) { return denom > 0 ? Math.round((num / denom) * 1000) / 10 : null; }
+
+function renderHourChart(hourBuckets, metric) {
+  const el = $('#st-hour-chart');
+  if (!hourBuckets) { el.innerHTML = ''; return; }
+  const values = hourBuckets.map(h => h[metric] || 0);
+  const max = Math.max(1, ...values);
+  const sorted = hourBuckets.filter(h => h.sends >= 10).slice().sort((a, b) => (b.replyRate ?? -1) - (a.replyRate ?? -1));
+  const top3 = new Set(sorted.slice(0, 3).map(h => h.hour));
+  const weak3 = new Set(sorted.slice(-3).map(h => h.hour));
+  el.innerHTML = hourBuckets.map(h => {
+    const v = h[metric] || 0;
+    const height = Math.max(3, (v / max) * 110);
+    const cls = metric === 'sends' ? '' : (top3.has(h.hour) ? ' best' : weak3.has(h.hour) ? ' weak' : h.sends < 10 ? ' thin' : '');
+    const val = metric === 'sends' ? h.sends : pctText(h[metric]);
+    return `
+      <div class="st-hour-col" title="${h.hour}:00 — ${h.sends} sent, ${pctText(h.replyRate)} reply rate">
+        <span class="st-hour-val">${h.sends > 0 ? val : ''}</span>
+        <div class="st-hour-bar${cls}" style="height:${height}px"></div>
+        ${h.hour % 2 === 0 ? `<span class="st-hour-label">${String(h.hour).padStart(2, '0')}</span>` : '<span class="st-hour-label"></span>'}
+      </div>`;
+  }).join('');
+}
+
+function heatColor(replyRate, maxRate) {
+  if (replyRate === null || replyRate === undefined || maxRate <= 0) return 'var(--card-bg-alt)';
+  const t = Math.max(0, Math.min(1, replyRate / maxRate));
+  return `rgba(124, 58, 237, ${0.08 + t * 0.82})`;
+}
+
+function renderHeatmap(heatmap) {
+  const el = $('#st-heatmap');
+  if (!heatmap) { el.innerHTML = ''; return; }
+  const allRates = heatmap.flat().filter(c => c.sends >= 4 && c.replyRate !== null).map(c => c.replyRate);
+  const maxRate = Math.max(1, ...allRates);
+  const hourHeaders = Array.from({ length: 24 }, (_, h) => h % 3 === 0 ? `<span>${String(h).padStart(2, '0')}</span>` : '<span></span>').join('');
+  el.innerHTML = `
+    <div class="st-heatmap-grid">
+      <div class="st-heatmap-row st-heatmap-header"><span></span>${hourHeaders}</div>
+      ${heatmap.map(row => `
+        <div class="st-heatmap-row">
+          <span class="st-heatmap-day">${escapeHtml(row[0].weekday)}</span>
+          ${row.map(c => {
+            const thin = c.sends < 4;
+            const color = thin ? 'var(--card-bg-alt)' : heatColor(c.replyRate, maxRate);
+            return `<span class="st-heatmap-cell" style="background:${color}" title="${row[0].weekday} ${String(c.hour).padStart(2, '0')}:00 — ${c.sends} sent, ${pctText(c.replyRate)} reply rate"></span>`;
+          }).join('')}
+        </div>`).join('')}
+    </div>`;
+}
+
+function renderHistoryChart(history) {
+  const svg = $('#st-history-chart');
+  svg.innerHTML = '';
+  if (!history || history.length === 0) return;
+  const W = 800, H = 260, PAD = 30;
+  const totals = history.map(d => d.morning + d.afternoon + d.evening + d.night);
+  const max = Math.max(1, ...totals);
+  const barW = (W - PAD * 2) / history.length;
+  const colors = { morning: '#a8c7fa', afternoon: '#2f6fed', evening: 'var(--accent)', night: '#4a4a4a' };
+  history.forEach((d, i) => {
+    const x = PAD + i * barW;
+    let y = H - PAD;
+    ['night', 'evening', 'afternoon', 'morning'].forEach(key => {
+      const v = d[key];
+      if (v === 0) return;
+      const h = (v / max) * (H - PAD * 2);
+      y -= h;
+      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.setAttribute('x', x + barW * 0.15);
+      rect.setAttribute('y', y);
+      rect.setAttribute('width', barW * 0.7);
+      rect.setAttribute('height', h);
+      rect.setAttribute('fill', colors[key]);
+      svg.appendChild(rect);
+    });
+    if (i % 5 === 0) {
+      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('x', x + barW / 2);
+      text.setAttribute('y', H - PAD + 14);
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('font-size', '9');
+      text.setAttribute('fill', 'var(--muted)');
+      text.textContent = d.date.slice(5);
+      svg.appendChild(text);
+    }
+  });
+}
+
+function renderDailyReplyChart(series) {
+  const svg = $('#st-daily-reply-chart');
+  svg.innerHTML = '';
+  if (!series || series.length === 0) return;
+  const W = 800, H = 260, PAD = 30;
+  const values = series.flatMap(s => [s.replyRate, s.rollingAvg]).filter(v => v !== null && v !== undefined);
+  const max = Math.max(5, ...values);
+  const stepX = series.length > 1 ? (W - PAD * 2) / (series.length - 1) : 0;
+  function pathFor(key) {
+    let d = '';
+    series.forEach((s, i) => {
+      const v = s[key];
+      if (v === null || v === undefined) return;
+      const x = PAD + i * stepX, y = H - PAD - (v / max) * (H - PAD * 2);
+      d += (d ? ' L ' : 'M ') + x + ' ' + y;
+    });
+    return d;
+  }
+  const replyPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  replyPath.setAttribute('d', pathFor('replyRate'));
+  replyPath.setAttribute('fill', 'none');
+  replyPath.setAttribute('stroke', 'var(--accent)');
+  replyPath.setAttribute('stroke-width', '2');
+  svg.appendChild(replyPath);
+  const avgPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  avgPath.setAttribute('d', pathFor('rollingAvg'));
+  avgPath.setAttribute('fill', 'none');
+  avgPath.setAttribute('stroke', 'var(--text)');
+  avgPath.setAttribute('stroke-width', '1.5');
+  avgPath.setAttribute('stroke-dasharray', '4 3');
+  svg.appendChild(avgPath);
+  series.forEach((s, i) => {
+    if (i % 5 !== 0) return;
+    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', PAD + i * stepX);
+    text.setAttribute('y', H - PAD + 14);
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('font-size', '9');
+    text.setAttribute('fill', 'var(--muted)');
+    text.textContent = s.date.slice(5);
+    svg.appendChild(text);
+  });
+}
+
+function renderBucketCards(buckets) {
+  const el = $('#st-bucket-cards');
+  if (!buckets) { el.innerHTML = ''; return; }
+  el.innerHTML = buckets.map(b => `
+    <div class="card an-tile">
+      <span class="muted">${escapeHtml(b.label)} <span style="font-weight:400;">${escapeHtml(b.range)}</span></span>
+      <span class="an-tile-value">${b.sends > 0 ? pctText(b.replyRate) : '–'}</span>
+      <span class="an-tile-delta">${b.sends === 0 ? 'Too few sends' : `${pctText(b.pctOfSends)} of sends · ${b.sends} sent · ${pctText(b.positiveReplyRate)} positive`}</span>
+    </div>`).join('');
+}
 
 async function loadAnalyticsOpeners() {
   try {
@@ -4510,8 +4726,8 @@ function renderReplyRateChart(series) {
   });
 }
 
-function renderWeekdayChart(days, best) {
-  const el = $('#an-weekday-chart');
+function renderWeekdayChart(days, best, targetId = 'an-weekday-chart') {
+  const el = $('#' + targetId);
   if (!days || days.length === 0) { el.innerHTML = ''; return; }
   const max = Math.max(5, ...days.map(d => d.replyRate || 0));
   el.innerHTML = days.map(d => {

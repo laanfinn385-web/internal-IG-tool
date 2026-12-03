@@ -1170,6 +1170,7 @@
         <div style="display:flex;align-items:center;gap:10px;">
           <div class="range-tabs" id="analytics-mode-tabs">
             <button type="button" class="range-tab active" data-mode="overview">Overview</button>
+            <button type="button" class="range-tab" data-mode="send-times">Send times</button>
             <button type="button" class="range-tab" data-mode="openers">Opener A/B test</button>
             <button type="button" class="range-tab" data-mode="accounts">Account performance</button>
           </div>
@@ -1290,6 +1291,90 @@
             <span class="an-weekday-cta-eyebrow">Want the full timing picture?</span>
             <p>See which hour of the day gets you the most replies.</p>
             <button type="button" class="btn-secondary" id="an-weekday-cta-btn">Open Send times</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="analytics-send-times-section" class="hidden">
+        <div class="row-between leads-header" style="margin-bottom:14px;">
+          <div class="range-tabs" id="st-range-tabs">
+            <button data-range="week" class="range-tab active">This week</button>
+            <button data-range="month" class="range-tab">This month</button>
+            <button data-range="3months" class="range-tab">3 months</button>
+            <button data-range="year" class="range-tab">This year</button>
+            <button data-range="all" class="range-tab">All time</button>
+          </div>
+          <div class="range-tabs" id="st-platform-tabs">
+            <button type="button" class="range-tab" data-platform="instagram">Instagram</button>
+            <button type="button" class="range-tab" data-platform="threads">Threads</button>
+            <button type="button" class="range-tab" data-platform="linkedin">LinkedIn</button>
+            <button type="button" class="range-tab active" data-platform="all">All</button>
+          </div>
+        </div>
+        <p class="muted" style="max-width:720px;" id="st-sub">Every number here comes from your sends in this period. Hours are in your own time zone. A reply counts when the lead answers any message of the sequence.</p>
+
+        <div class="an-tiles-row">
+          <div class="card an-tile">
+            <span class="muted">Best three-hour window</span>
+            <span class="an-tile-value" id="st-best-window">–</span>
+            <span class="an-tile-delta" id="st-best-window-sub"></span>
+          </div>
+          <div class="card an-tile">
+            <span class="muted">Where you actually send most</span>
+            <span class="an-tile-value" id="st-busiest-window">–</span>
+            <span class="an-tile-delta" id="st-busiest-window-sub"></span>
+          </div>
+          <div class="card an-tile">
+            <span class="muted">Sends in your best window</span>
+            <span class="an-tile-value" id="st-pct-best-window">–</span>
+            <span class="an-tile-delta">of everything you send</span>
+          </div>
+        </div>
+
+        <div class="card chart-card">
+          <h3>Chance of a reply, hour by hour</h3>
+          <p class="muted">Each bar is the reply rate of messages sent in that hour. The lower row shows how many you sent, so you can see if volume and results agree.</p>
+          <div class="range-tabs" id="st-hour-metric-tabs">
+            <button type="button" class="range-tab active" data-metric="replyRate">Reply rate</button>
+            <button type="button" class="range-tab" data-metric="positiveReplyRate">Positive reply rate</button>
+            <button type="button" class="range-tab" data-metric="sends">Send volume</button>
+          </div>
+          <div id="st-hour-chart" class="st-hour-chart"></div>
+        </div>
+
+        <div class="card chart-card">
+          <h3>Day and hour heatmap</h3>
+          <p class="muted">Darker cells mean a higher reply rate for that hour. Pale cells have fewer than 4 sends — treat them as unknown, not bad.</p>
+          <div id="st-heatmap" class="st-heatmap"></div>
+        </div>
+
+        <div class="card chart-card">
+          <h3>Sending history, last 30 days</h3>
+          <p class="muted">How many messages went out each day, split by time of day.</p>
+          <div class="an-hero-chart">
+            <svg id="st-history-chart" viewBox="0 0 800 260" preserveAspectRatio="none"></svg>
+          </div>
+        </div>
+
+        <div class="card chart-card">
+          <h3>Daily reply rate</h3>
+          <p class="muted">With a 7-day rolling average to smooth out quiet days.</p>
+          <div class="an-hero-chart">
+            <svg id="st-daily-reply-chart" viewBox="0 0 800 260" preserveAspectRatio="none"></svg>
+          </div>
+        </div>
+
+        <div class="an-tiles-row" id="st-bucket-cards"></div>
+
+        <div class="an-weekday-row">
+          <div class="card">
+            <h3>Reply rate by weekday</h3>
+            <p class="muted">Weekday split for the same period.</p>
+            <div id="st-weekday-chart" class="an-weekday-chart"></div>
+          </div>
+          <div class="card" style="flex:4 1 260px;min-width:0;">
+            <h3>What to change</h3>
+            <ol class="st-recommendations" id="st-recommendations"></ol>
           </div>
         </div>
       </div>
