@@ -2541,6 +2541,31 @@ body.has-ig-cooldown-banner .main-wrap { margin-top: 42px; }
 }
 .an-secondary-card > span:last-child { font-size: 1.6rem; letter-spacing: -0.02em; font-weight: 500; }
 
+.an-tiles-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin-bottom: 18px; }
+.an-tile { margin-bottom: 0; display: flex; flex-direction: column; gap: 6px; }
+.an-tile-value { font-size: 1.7rem; letter-spacing: -0.02em; font-weight: 500; }
+.an-tile-delta { font-size: 0.8rem; color: var(--muted); }
+.an-tile-delta.positive { color: var(--green-dark); }
+.an-tile-delta.negative { color: var(--red-dark); }
+
+.an-weekday-row { display: flex; flex-wrap: wrap; gap: 24px; }
+.an-weekday-row > .card { flex: 7 1 420px; min-width: 0; }
+.an-weekday-chart { display: flex; align-items: flex-end; gap: 14px; height: 160px; padding-top: 20px; }
+.an-weekday-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%; }
+.an-weekday-bar-pct { font-size: 0.78rem; color: var(--muted); }
+.an-weekday-bar { width: 60%; min-width: 18px; border-radius: var(--r-pill) var(--r-pill) 4px 4px; background: var(--card-bg-alt); }
+.an-weekday-bar.best { background: var(--accent); }
+.an-weekday-bar-label { font-size: 0.85rem; margin-top: 4px; }
+.an-weekday-bar-sub { font-size: 0.72rem; color: var(--muted); }
+
+.an-weekday-cta {
+  flex: 4 1 260px; min-width: 0; background: var(--text); color: var(--bg);
+  border-radius: var(--r-lg); padding: 28px 26px; display: flex; flex-direction: column; gap: 10px; justify-content: center;
+}
+.an-weekday-cta-eyebrow { font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.7; }
+.an-weekday-cta p { margin: 0; font-size: 1.15rem; line-height: 1.3; }
+.an-weekday-cta .btn-secondary { align-self: flex-start; margin-top: 8px; }
+
 /* ===== Settings ===== */
 
 /* Two-column layout: a sticky section-jump nav (left) + the stacked

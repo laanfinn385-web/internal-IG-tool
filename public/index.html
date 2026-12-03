@@ -1207,6 +1207,38 @@
           </div>
         </div>
 
+        <div class="an-tiles-row">
+          <div class="card an-tile">
+            <span class="muted">Reply rate</span>
+            <span class="an-tile-value" id="an-tile-reply-rate">–</span>
+            <span class="an-tile-delta" id="an-tile-reply-rate-delta"></span>
+          </div>
+          <div class="card an-tile">
+            <span class="muted">Positive reply rate</span>
+            <span class="an-tile-value" id="an-tile-prr">–</span>
+            <span class="an-tile-delta" id="an-tile-prr-delta"></span>
+          </div>
+          <div class="card an-tile">
+            <span class="muted">Appointments set</span>
+            <span class="an-tile-value" id="an-tile-appts">–</span>
+            <span class="an-tile-delta" id="an-tile-appts-delta"></span>
+          </div>
+          <div class="card an-tile">
+            <span class="muted">Avg sends per day</span>
+            <span class="an-tile-value" id="an-tile-avg-sends">–</span>
+          </div>
+          <div class="card an-tile">
+            <span class="muted">Best hour</span>
+            <span class="an-tile-value" id="an-tile-best-hour">–</span>
+            <span class="an-tile-delta" id="an-tile-best-hour-sub"></span>
+          </div>
+          <div class="card an-tile">
+            <span class="muted">Best weekday</span>
+            <span class="an-tile-value" id="an-tile-best-weekday">–</span>
+            <span class="an-tile-delta" id="an-tile-best-weekday-sub"></span>
+          </div>
+        </div>
+
         <div class="an-funnel-row">
           <div class="card an-funnel-card">
             <h3>Funnel</h3>
@@ -1236,6 +1268,28 @@
             <div class="an-secondary-card"><span class="muted">Connections sent</span><span id="fn-conn-sent">–</span></div>
             <div class="an-secondary-card"><span class="muted">Connections accepted</span><span id="fn-conn-accepted">–</span></div>
             <div class="an-secondary-card"><span class="muted">Connection accept rate</span><span id="fn-car">–</span></div>
+          </div>
+        </div>
+
+        <div class="card chart-card">
+          <h3>Reply rate over time</h3>
+          <p class="muted">Share of sends that got a reply, and share that were positive.</p>
+          <div class="an-hero-chart">
+            <svg id="an-reply-rate-chart" viewBox="0 0 800 300" preserveAspectRatio="none"></svg>
+            <div id="an-reply-rate-tooltip" class="chart-tooltip hidden"></div>
+          </div>
+        </div>
+
+        <div class="an-weekday-row">
+          <div class="card">
+            <h3>Reply rate by weekday</h3>
+            <p class="muted">Purple marks your strongest day with enough sends to trust.</p>
+            <div id="an-weekday-chart" class="an-weekday-chart"></div>
+          </div>
+          <div class="an-weekday-cta">
+            <span class="an-weekday-cta-eyebrow">Want the full timing picture?</span>
+            <p>See which hour of the day gets you the most replies.</p>
+            <button type="button" class="btn-secondary" id="an-weekday-cta-btn">Open Send times</button>
           </div>
         </div>
       </div>

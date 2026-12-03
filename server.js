@@ -1323,6 +1323,61 @@ app.post('/api/outreach', asyncRoute(async (req, res) => {
   res.json({ ok: true, record, accountTodaySentCount });
 }));
 
+// Hour/weekday reply-rate timing — used by Overview's new stat tiles/charts
+// and by the Send times tab. `outreaches` has no lead_id column (it's a
+// denormalized snapshot, see the comment above POST /api/outreach) so there
+// is no literal foreign key back to the lead it was sent to. Matched
+// instead on (platform, lower(username)) — or lower(profile_url) for
+// LinkedIn, which has no username — the same identity `leads` itself
+// enforces uniqueness on, so in practice this resolves to exactly the one
+// real lead a send went to, or to none if that lead was later hard-deleted.
+// A send that doesn't resolve to a lead still counts in raw totals
+// elsewhere, just not in anything here that needs to know whether it got a
+// reply.
+const HOUR_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Amsterdam', hour: 'numeric', hourCycle: 'h23' });
+const WEEKDAY_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Amsterdam', weekday: 'short' });
+const MIN_BUCKET_SENDS = 10; // below this, a bucket's rate is too noisy to call "best"/"weakest"
+
+async function loadReplyAttributedSends(workspaceId, platform) {
+  const rows = await sql`
+    SELECT o.date, o.created_at,
+      l.ever_positive_reply, l.ever_reply,
+      EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id = l.id AND e.event = 'dead') AS dead
+    FROM outreaches o
+    LEFT JOIN leads l
+      ON l.workspace_id = o.workspace_id AND l.deleted_at IS NULL AND l.platform = o.platform
+      AND ((o.username <> '' AND lower(l.username) = lower(o.username))
+        OR (o.username = '' AND o.profile_url <> '' AND lower(l.profile_url) = lower(o.profile_url)))
+    WHERE o.workspace_id = ${workspaceId} AND o.status = 'sent'
+    ${platform === 'all' ? sql`` : sql`AND o.platform = ${platform}`}
+  `;
+  return rows.map(r => {
+    const d = new Date(r.created_at);
+    return {
+      date: r.date,
+      hour: Number(HOUR_FMT.format(d)),
+      weekday: WEEKDAY_FMT.format(d), // 'Mon' .. 'Sun'
+      replied: !!(r.ever_positive_reply || r.ever_reply || r.dead),
+      positive: !!r.ever_positive_reply
+    };
+  });
+}
+
+function rateOf(num, denom) {
+  return denom > 0 ? Math.round((num / denom) * 1000) / 10 : null;
+}
+
+// Picks the bucket with the highest reply rate among those with enough
+// volume to trust; falls back to the single highest-volume bucket if none
+// clear MIN_BUCKET_SENDS, so a young/quiet workspace still gets an answer
+// rather than `null` everywhere.
+function bestBucket(buckets) {
+  const eligible = buckets.filter(b => b.sends >= MIN_BUCKET_SENDS);
+  const pool = eligible.length > 0 ? eligible : buckets;
+  if (pool.length === 0) return null;
+  return pool.reduce((best, b) => ((b.replyRate ?? -1) > (best.replyRate ?? -1) ? b : best), pool[0]);
+}
+
 // Extracted so the client-portal's own outreach-stats endpoint (see below)
 // can reuse the exact same date-range math and funnel definitions instead
 // of re-deriving them — the only thing that route adds on top is the
@@ -1370,7 +1425,7 @@ async function computeAnalytics(workspaceId, range, platform) {
     // Just today — one bar, matching how every other range's chart is
     // confined to its own current period (was previously hardcoded to a
     // 14-day lookback shared with "week", making the two tabs look identical).
-    series.push({ label: currentStart.slice(5), count: countBetween(currentStart, currentEnd) });
+    series.push({ label: currentStart.slice(5), start: currentStart, end: currentEnd, count: countBetween(currentStart, currentEnd) });
   } else if (range === 'week') {
     const ws = startOfWeek(today);
     currentStart = todayStr(ws);
@@ -1383,7 +1438,7 @@ async function computeAnalytics(workspaceId, range, platform) {
     // lookback that spilled into last week too.
     for (let d = new Date(ws); todayStr(d) <= currentEnd; d.setDate(d.getDate() + 1)) {
       const ds = todayStr(d);
-      series.push({ label: ds.slice(5), count: countBetween(ds, ds) });
+      series.push({ label: ds.slice(5), start: ds, end: ds, count: countBetween(ds, ds) });
     }
   } else if (range === 'month') {
     currentStart = todayStr(new Date(today.getFullYear(), today.getMonth(), 1));
@@ -1395,7 +1450,7 @@ async function computeAnalytics(workspaceId, range, platform) {
     const daysInMonth = today.getDate();
     for (let i = daysInMonth - 1; i >= 0; i--) {
       const ds = daysAgoStr(i);
-      series.push({ label: ds.slice(8), count: countBetween(ds, ds) });
+      series.push({ label: ds.slice(8), start: ds, end: ds, count: countBetween(ds, ds) });
     }
   } else if (range === '3months') {
     const start = subtractMonths(today, 3);
@@ -1411,6 +1466,7 @@ async function computeAnalytics(workspaceId, range, platform) {
       const weekEnd = new Date(weekStart); weekEnd.setDate(weekEnd.getDate() + 6);
       series.push({
         label: todayStr(weekStart).slice(5),
+        start: todayStr(weekStart), end: todayStr(weekEnd),
         count: countBetween(todayStr(weekStart), todayStr(weekEnd))
       });
     }
@@ -1422,7 +1478,7 @@ async function computeAnalytics(workspaceId, range, platform) {
     for (let m = 0; m <= today.getMonth(); m++) {
       const ms = todayStr(new Date(today.getFullYear(), m, 1));
       const me = todayStr(new Date(today.getFullYear(), m + 1, 0));
-      series.push({ label: ms.slice(0, 7), count: countBetween(ms, me) });
+      series.push({ label: ms.slice(0, 7), start: ms, end: me, count: countBetween(ms, me) });
     }
   } else { // all
     if (sent.length === 0) {
@@ -1438,7 +1494,7 @@ async function computeAnalytics(workspaceId, range, platform) {
     while (m <= end) {
       const ms = todayStr(m);
       const me = todayStr(new Date(m.getFullYear(), m.getMonth() + 1, 0));
-      series.push({ label: ms.slice(0, 7), count: countBetween(ms, me) });
+      series.push({ label: ms.slice(0, 7), start: ms, end: me, count: countBetween(ms, me) });
       m.setMonth(m.getMonth() + 1);
     }
   }
@@ -1455,17 +1511,29 @@ async function computeAnalytics(workspaceId, range, platform) {
   // followup_sends/lead_events have no platform column of their own (see the
   // dedup-fix migration and the followup content migration) — both are
   // scoped via a join to leads instead of a flat WHERE.
+  function eventCountQueries(startStr, endStr) {
+    return [
+      sql`SELECT count(*) FROM followup_sends fs JOIN leads l ON l.id = fs.lead_id WHERE fs.workspace_id = ${workspaceId} AND fs.date >= ${startStr} AND fs.date <= ${endStr} ${platformClause(platform)}`,
+      sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'positive_reply' AND e.date >= ${startStr} AND e.date <= ${endStr} ${platformClause(platform)}`,
+      sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'dead' AND e.date >= ${startStr} AND e.date <= ${endStr} ${platformClause(platform)}`,
+      sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'reply' AND e.date >= ${startStr} AND e.date <= ${endStr} ${platformClause(platform)}`,
+      sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'call_booked' AND e.date >= ${startStr} AND e.date <= ${endStr} ${platformClause(platform)}`,
+      sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'connection_sent' AND e.date >= ${startStr} AND e.date <= ${endStr} ${platformClause(platform)}`,
+      sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'connection_accepted' AND e.date >= ${startStr} AND e.date <= ${endStr} ${platformClause(platform)}`
+    ];
+  }
+
   const [
-    [{ count: followupsCount }], [{ count: positiveReplyCount }], [{ count: deadCount }], [{ count: replyCount }],
-    [{ count: appointmentsCount }], [{ count: connectionsSentCount }], [{ count: connectionsAcceptedCount }]
+    [
+      [{ count: followupsCount }], [{ count: positiveReplyCount }], [{ count: deadCount }], [{ count: replyCount }],
+      [{ count: appointmentsCount }], [{ count: connectionsSentCount }], [{ count: connectionsAcceptedCount }]
+    ],
+    prevCounts,
+    attributedSends
   ] = await Promise.all([
-    sql`SELECT count(*) FROM followup_sends fs JOIN leads l ON l.id = fs.lead_id WHERE fs.workspace_id = ${workspaceId} AND fs.date >= ${currentStart} AND fs.date <= ${currentEnd} ${platformClause(platform)}`,
-    sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'positive_reply' AND e.date >= ${currentStart} AND e.date <= ${currentEnd} ${platformClause(platform)}`,
-    sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'dead' AND e.date >= ${currentStart} AND e.date <= ${currentEnd} ${platformClause(platform)}`,
-    sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'reply' AND e.date >= ${currentStart} AND e.date <= ${currentEnd} ${platformClause(platform)}`,
-    sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'call_booked' AND e.date >= ${currentStart} AND e.date <= ${currentEnd} ${platformClause(platform)}`,
-    sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'connection_sent' AND e.date >= ${currentStart} AND e.date <= ${currentEnd} ${platformClause(platform)}`,
-    sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE e.workspace_id = ${workspaceId} AND e.event = 'connection_accepted' AND e.date >= ${currentStart} AND e.date <= ${currentEnd} ${platformClause(platform)}`
+    Promise.all(eventCountQueries(currentStart, currentEnd)),
+    prevStart ? Promise.all(eventCountQueries(prevStart, prevEnd)) : null,
+    loadReplyAttributedSends(workspaceId, platform)
   ]);
 
   const positiveReplies = Number(positiveReplyCount);
@@ -1493,7 +1561,69 @@ async function computeAnalytics(workspaceId, range, platform) {
     car: rate(connectionsAccepted, connectionsSent)
   };
 
-  return { range, total, prevTotal, pctChange, series, funnel };
+  // vs-previous-period deltas for the new Overview stat tiles — percentage
+  // points, not a relative percentage, same reasoning as the account
+  // leaderboard's vsOthersAvgPrr (a relative "% better" against a baseline
+  // that can legitimately be 0 is undefined; a point difference always
+  // means something).
+  let prevReplyRate = null, prevPrr = null, prevAsr = null;
+  if (prevCounts) {
+    const [, [{ count: prevPositiveReplyCount }], [{ count: prevDeadCount }], [{ count: prevReplyCount }], [{ count: prevAppointmentsCount }]] = prevCounts;
+    const prevPositiveReplies = Number(prevPositiveReplyCount);
+    const prevReplies = prevPositiveReplies + Number(prevDeadCount) + Number(prevReplyCount);
+    prevReplyRate = rate(prevReplies, prevTotal);
+    prevPrr = rate(prevPositiveReplies, prevTotal);
+    prevAsr = rate(Number(prevAppointmentsCount), prevTotal);
+  }
+  const deltaPts = (cur, prev) => (cur == null || prev == null ? null : Math.round((cur - prev) * 10) / 10);
+
+  // Sends-sent-in-this-window, cohort-matched to their lead's lifetime reply
+  // status (see loadReplyAttributedSends) — a different, timing-focused
+  // slice from the funnel's replies-dated-in-window count above.
+  const windowSends = attributedSends.filter(a => a.date >= currentStart && a.date <= currentEnd);
+  const daysInPeriod = Math.max(1, Math.round((new Date(currentEnd + 'T00:00:00') - new Date(currentStart + 'T00:00:00')) / 86400000) + 1);
+  const avgSendsPerDay = Math.round((total / daysInPeriod) * 10) / 10;
+
+  const HOURS = Array.from({ length: 24 }, (_, h) => h);
+  const hourBuckets = HOURS.map(h => {
+    const inHour = windowSends.filter(a => a.hour === h);
+    return { hour: h, sends: inHour.length, replyRate: rate(inHour.filter(a => a.replied).length, inHour.length) };
+  });
+  const bestHourBucket = bestBucket(hourBuckets.filter(b => b.sends > 0));
+
+  const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const replyRateByWeekday = WEEKDAYS.map(wd => {
+    const inDay = windowSends.filter(a => a.weekday === wd);
+    return { weekday: wd, sends: inDay.length, replyRate: rate(inDay.filter(a => a.replied).length, inDay.length) };
+  });
+  const bestWeekdayBucket = bestBucket(replyRateByWeekday.filter(b => b.sends > 0));
+
+  const replyRateSeries = series.map(bucket => {
+    const inBucket = attributedSends.filter(a => a.date >= bucket.start && a.date <= bucket.end);
+    return {
+      label: bucket.label,
+      replyRate: rate(inBucket.filter(a => a.replied).length, inBucket.length),
+      positiveReplyRate: rate(inBucket.filter(a => a.positive).length, inBucket.length)
+    };
+  });
+
+  // start/end only existed to compute replyRateSeries above — not part of
+  // the public shape the frontend's hero chart already expects.
+  const cleanSeries = series.map(({ label, count }) => ({ label, count }));
+
+  return {
+    range, total, prevTotal, pctChange, series: cleanSeries, funnel,
+    avgSendsPerDay,
+    bestHour: bestHourBucket,
+    bestWeekday: bestWeekdayBucket,
+    replyRateSeries,
+    replyRateByWeekday,
+    deltas: {
+      replyRate: deltaPts(funnel.replyRate, prevReplyRate),
+      prr: deltaPts(funnel.prr, prevPrr),
+      asr: deltaPts(funnel.asr, prevAsr)
+    }
+  };
 }
 
 app.get('/api/analytics', asyncRoute(async (req, res) => {
