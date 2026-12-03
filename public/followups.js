@@ -645,10 +645,16 @@ $('#followup-detail-replied-btn').addEventListener('click', async () => {
   const btn = $('#followup-detail-replied-btn');
   btn.disabled = true;
   try {
+    // Same "ask once, on first entry" sentiment prompt as the Leads table's
+    // stage dropdown (leads.js updateLeadField) — this button is just a
+    // shortcut for the same stage move, so it fires the same reply event.
+    const targetInfo = stageInfo('in_conversation');
+    const firesReplyEvent = !!(targetInfo && ((targetInfo.registerPositiveReply && !lead.everPositiveReply) || (targetInfo.registerReply && !lead.everReply)));
+    const sentiment = firesReplyEvent ? await promptForReplySentiment() : null;
     await fetchJson(`/api/leads/${lead.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stage: 'in_conversation' })
+      body: JSON.stringify({ stage: 'in_conversation', ...(sentiment ? { sentiment } : {}) })
     });
     advanceFollowupQueueAfter(lead.id);
     loadNotifications();
