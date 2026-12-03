@@ -4412,9 +4412,119 @@ async function loadAnalytics(range) {
     }
     renderChart(data.series);
     renderFunnel(data.funnel);
+    renderOverviewTiles(data);
+    renderReplyRateChart(data.replyRateSeries);
+    renderWeekdayChart(data.replyRateByWeekday, data.bestWeekday);
   } catch (e) {
     console.error('Failed to load analytics', e);
   }
+}
+
+function deltaText(pts) {
+  if (pts === null || pts === undefined) return { text: '', cls: '' };
+  const sign = pts > 0 ? '+' : '';
+  return { text: `${sign}${pts} pt vs previous period`, cls: pts > 0 ? 'positive' : pts < 0 ? 'negative' : '' };
+}
+
+function renderOverviewTiles(data) {
+  const f = data.funnel || {};
+  $('#an-tile-reply-rate').textContent = pctText(f.replyRate);
+  const rr = deltaText(data.deltas?.replyRate);
+  $('#an-tile-reply-rate-delta').textContent = rr.text;
+  $('#an-tile-reply-rate-delta').className = 'an-tile-delta ' + rr.cls;
+
+  $('#an-tile-prr').textContent = pctText(f.prr);
+  const prr = deltaText(data.deltas?.prr);
+  $('#an-tile-prr-delta').textContent = prr.text;
+  $('#an-tile-prr-delta').className = 'an-tile-delta ' + prr.cls;
+
+  $('#an-tile-appts').textContent = f.appointmentsSet ?? '–';
+  const asr = deltaText(data.deltas?.asr);
+  $('#an-tile-appts-delta').textContent = asr.text;
+  $('#an-tile-appts-delta').className = 'an-tile-delta ' + asr.cls;
+
+  $('#an-tile-avg-sends').textContent = data.avgSendsPerDay ?? '–';
+
+  if (data.bestHour) {
+    $('#an-tile-best-hour').textContent = `${String(data.bestHour.hour).padStart(2, '0')}:00`;
+    $('#an-tile-best-hour-sub').textContent = pctText(data.bestHour.replyRate) + ' reply rate';
+  } else {
+    $('#an-tile-best-hour').textContent = '–';
+    $('#an-tile-best-hour-sub').textContent = '';
+  }
+  if (data.bestWeekday) {
+    $('#an-tile-best-weekday').textContent = WEEKDAY_FULL[data.bestWeekday.weekday] || data.bestWeekday.weekday;
+    $('#an-tile-best-weekday-sub').textContent = pctText(data.bestWeekday.replyRate) + ' reply rate';
+  } else {
+    $('#an-tile-best-weekday').textContent = '–';
+    $('#an-tile-best-weekday-sub').textContent = '';
+  }
+}
+
+const WEEKDAY_FULL = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+
+function renderReplyRateChart(series) {
+  const svg = $('#an-reply-rate-chart');
+  svg.innerHTML = '';
+  $('#an-reply-rate-tooltip').classList.add('hidden');
+  if (!series || series.length === 0) return;
+
+  const W = 800, H = 300, PAD = 30;
+  const values = series.flatMap(s => [s.replyRate, s.positiveReplyRate]).filter(v => v !== null && v !== undefined);
+  const max = Math.max(5, ...values);
+  const stepX = series.length > 1 ? (W - PAD * 2) / (series.length - 1) : 0;
+
+  function pathFor(key) {
+    let d = '';
+    series.forEach((s, i) => {
+      const v = s[key];
+      if (v === null || v === undefined) return;
+      const x = PAD + i * stepX;
+      const y = H - PAD - (v / max) * (H - PAD * 2);
+      d += (d ? ' L ' : 'M ') + x + ' ' + y;
+    });
+    return d;
+  }
+
+  [['replyRate', 'var(--accent)'], ['positiveReplyRate', '#2f6fed']].forEach(([key, color]) => {
+    const d = pathFor(key);
+    if (!d) return;
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', color);
+    path.setAttribute('stroke-width', '2.5');
+    svg.appendChild(path);
+  });
+
+  series.forEach((s, i) => {
+    if (series.length > 15 && i % Math.ceil(series.length / 15) !== 0) return;
+    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', PAD + i * stepX);
+    text.setAttribute('y', H - PAD + 14);
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('font-size', '9');
+    text.setAttribute('fill', 'var(--muted)');
+    text.textContent = s.label;
+    svg.appendChild(text);
+  });
+}
+
+function renderWeekdayChart(days, best) {
+  const el = $('#an-weekday-chart');
+  if (!days || days.length === 0) { el.innerHTML = ''; return; }
+  const max = Math.max(5, ...days.map(d => d.replyRate || 0));
+  el.innerHTML = days.map(d => {
+    const isBest = best && d.weekday === best.weekday;
+    const h = Math.max(4, ((d.replyRate || 0) / max) * 120);
+    return `
+      <div class="an-weekday-bar-col">
+        <span class="an-weekday-bar-pct">${pctText(d.replyRate)}</span>
+        <div class="an-weekday-bar${isBest ? ' best' : ''}" style="height:${h}px"></div>
+        <span class="an-weekday-bar-label">${escapeHtml(d.weekday)}</span>
+        <span class="an-weekday-bar-sub">${d.sends} sent</span>
+      </div>`;
+  }).join('');
 }
 
 function pctText(v) { return v === null || v === undefined ? '—' : `${v}%`; }
