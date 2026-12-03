@@ -4226,9 +4226,11 @@ $('#analytics-mode-tabs').addEventListener('click', (e) => {
   $('#analytics-send-times-section').classList.toggle('hidden', mode !== 'send-times');
   $('#analytics-openers-section').classList.toggle('hidden', mode !== 'openers');
   $('#analytics-accounts-section').classList.toggle('hidden', mode !== 'accounts');
+  $('#analytics-audience-section').classList.toggle('hidden', mode !== 'audience');
   if (mode === 'send-times') loadAnalyticsSendTimes();
   if (mode === 'openers') loadAnalyticsOpeners();
   if (mode === 'accounts') loadAnalyticsAccounts();
+  if (mode === 'audience') loadAnalyticsAudience();
 });
 
 $('#an-weekday-cta-btn').addEventListener('click', () => {
@@ -4443,6 +4445,87 @@ function renderBucketCards(buckets) {
       <span class="an-tile-value">${b.sends > 0 ? pctText(b.replyRate) : '–'}</span>
       <span class="an-tile-delta">${b.sends === 0 ? 'Too few sends' : `${pctText(b.pctOfSends)} of sends · ${b.sends} sent · ${pctText(b.positiveReplyRate)} positive`}</span>
     </div>`).join('');
+}
+
+let auRange = 'month';
+let auPlatform = 'all';
+
+$('#au-range-tabs').addEventListener('click', (e) => {
+  const tab = e.target.closest('.range-tab');
+  if (!tab) return;
+  $all('#au-range-tabs .range-tab').forEach(t => t.classList.remove('active'));
+  tab.classList.add('active');
+  auRange = tab.dataset.range;
+  loadAnalyticsAudience();
+});
+$('#au-platform-tabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('.range-tab');
+  if (!btn) return;
+  $all('#au-platform-tabs .range-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  auPlatform = btn.dataset.platform;
+  loadAnalyticsAudience();
+});
+
+// Shared renderer for every "label — bar — value" card on this tab (which
+// message, follower count, recency posted, reply latency, sentiment) — they
+// all share the same shape, just different fields for the bar's width.
+function renderBarList(targetId, items, opts) {
+  const el = $('#' + targetId);
+  if (!items || items.length === 0) { el.innerHTML = '<p class="muted">Not enough data yet.</p>'; return; }
+  const maxVal = Math.max(1, ...items.map(opts.value));
+  el.innerHTML = items.map(item => {
+    const v = opts.value(item);
+    const pct = Math.max(0, Math.min(100, (v / maxVal) * 100));
+    return `
+      <div class="au-bar-row">
+        <div class="au-bar-label">
+          <span>${escapeHtml(item.label)}</span>
+          <span class="muted">${escapeHtml(opts.sub(item))}</span>
+        </div>
+        <div class="au-bar-track"><div class="au-bar-fill" style="width:${pct}%"></div></div>
+        <span class="au-bar-value">${opts.valueText(item)}</span>
+      </div>`;
+  }).join('');
+}
+
+async function loadAnalyticsAudience() {
+  try {
+    const data = await fetchJson(`/api/analytics/audience?range=${auRange}&platform=${auPlatform}`);
+    $('#au-sub').textContent = `Which messages, follow-ups and lead types actually produce replies in this period. ${data.followupsSent} follow-ups sent in this period.`;
+    $('#au-tile-sends').textContent = data.totalSends;
+    $('#au-tile-replies').textContent = data.totalReplies;
+    $('#au-tile-followup-pct').textContent = pctText(data.repliesFromFollowupsPct);
+    $('#au-tile-24h').textContent = pctText(data.repliesWithin24hPct);
+
+    renderBarList('au-which-message', data.whichMessage, {
+      value: m => m.replyRate || 0,
+      valueText: m => pctText(m.replyRate),
+      sub: m => `${m.sends} sent · ${m.replies} replies`
+    });
+    renderBarList('au-by-followers', data.byFollowerCount, {
+      value: b => b.replyRate || 0,
+      valueText: b => b.sends > 0 ? pctText(b.replyRate) : '–',
+      sub: b => `${b.sends} sent`
+    });
+    renderBarList('au-by-recency', data.byRecencyPosted, {
+      value: b => b.replyRate || 0,
+      valueText: b => b.sends > 0 ? pctText(b.replyRate) : '–',
+      sub: b => `${b.sends} sent`
+    });
+    renderBarList('au-by-latency', data.howFastRepliesArrive, {
+      value: b => b.pctOfReplies || 0,
+      valueText: b => b.pctOfReplies != null ? b.pctOfReplies + '%' : '–',
+      sub: b => `${b.replies} replies`
+    });
+    renderBarList('au-sentiment', data.whatRepliesSay, {
+      value: s => s.pctOfReplies || 0,
+      valueText: s => s.pctOfReplies != null ? s.pctOfReplies + '%' : '–',
+      sub: s => `${s.replies} replies`
+    });
+  } catch (e) {
+    console.error('Failed to load audience analytics', e);
+  }
 }
 
 async function loadAnalyticsOpeners() {

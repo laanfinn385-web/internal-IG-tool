@@ -1340,7 +1340,7 @@ const MIN_BUCKET_SENDS = 10; // below this, a bucket's rate is too noisy to call
 
 async function loadReplyAttributedSends(workspaceId, platform) {
   const rows = await sql`
-    SELECT o.date, o.created_at, o.account_id,
+    SELECT o.date, o.created_at, o.account_id, o.followers, o.last_post_weeks,
       l.ever_positive_reply, l.ever_reply,
       EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id = l.id AND e.event = 'dead') AS dead
     FROM outreaches o
@@ -1356,6 +1356,8 @@ async function loadReplyAttributedSends(workspaceId, platform) {
     return {
       date: r.date,
       accountId: r.account_id,
+      followers: r.followers === null ? null : Number(r.followers),
+      lastPostWeeks: r.last_post_weeks === null ? null : Number(r.last_post_weeks),
       hour: Number(HOUR_FMT.format(d)),
       weekday: WEEKDAY_FMT.format(d), // 'Mon' .. 'Sun'
       replied: !!(r.ever_positive_reply || r.ever_reply || r.dead),
@@ -2115,6 +2117,168 @@ app.get('/api/analytics/accounts/:id', asyncRoute(async (req, res) => {
 function mapHealthEventRow(r) {
   return { id: r.id, eventType: r.event_type, note: r.note, occurredAt: r.occurred_at };
 }
+
+const FOLLOWUP_STEP_LABELS = { 1: 'Follow-up 1', 2: 'Follow-up 2', 3: 'Follow-up 3' };
+const FOLLOWER_COUNT_BUCKETS = [
+  { key: 'under2k', label: 'Under 2K', test: f => f < 2000 },
+  { key: '2k5k', label: '2K – 5K', test: f => f >= 2000 && f < 5000 },
+  { key: '5k10k', label: '5K – 10K', test: f => f >= 5000 && f < 10000 },
+  { key: '10k20k', label: '10K – 20K', test: f => f >= 10000 && f < 20000 },
+  { key: '20kplus', label: '20K+', test: f => f >= 20000 }
+];
+const RECENCY_POSTED_BUCKETS = [
+  { key: 'today', label: 'Posted today', test: w => w * 7 < 1 },
+  { key: '1-2d', label: '1 – 2 days ago', test: w => w * 7 >= 1 && w * 7 < 3 },
+  { key: '3-7d', label: '3 – 7 days ago', test: w => w * 7 >= 3 && w * 7 < 8 },
+  { key: 'over1w', label: 'Over a week ago', test: w => w * 7 >= 8 }
+];
+const REPLY_LATENCY_BUCKETS = [
+  { key: 'under1h', label: 'Under 1 hour', test: h => h < 1 },
+  { key: '1-6h', label: '1 – 6 hours', test: h => h >= 1 && h < 6 },
+  { key: '6-24h', label: '6 – 24 hours', test: h => h >= 6 && h < 24 },
+  { key: '1-3d', label: '1 – 3 days', test: h => h >= 24 && h < 72 },
+  { key: 'over3d', label: 'Over 3 days', test: h => h >= 72 }
+];
+const REPLY_SENTIMENT_LABELS = { interested: 'Interested', neutral: 'Neutral / question', not_interested: 'Not interested', out_of_office: 'Out of office' };
+
+// Audience & follow-ups tab. "Which message gets the reply" attributes each
+// reply-producing lead_events row in the period to the latest follow-up
+// step sent at-or-before it, or the opener if none — the tool has no literal
+// per-message reply link, so this is a best-guess chronological attribution
+// (same caveat as the Opener A/B tab's own scope note). Reply-latency
+// buckets are only as precise as the underlying timestamps: real to the
+// minute for opener-attributed replies, midnight-anchored for follow-up-
+// attributed ones (follow-up sends only ever recorded a date, never a time).
+app.get('/api/analytics/audience', asyncRoute(async (req, res) => {
+  const workspaceId = await getWorkspaceId(req);
+  const platform = ['instagram', 'linkedin', 'threads'].includes(req.query.platform) ? req.query.platform : 'all';
+  const range = req.query.range || 'month';
+  const today = new Date(todayStr() + 'T00:00:00');
+  const platformLeadClause = platform === 'all' ? sql`` : sql`AND l.platform = ${platform}`;
+
+  const attributedSends = await loadReplyAttributedSends(workspaceId, platform);
+  const { currentStart, currentEnd } = resolveAnalyticsRange(range, today, attributedSends);
+  const windowSends = attributedSends.filter(a => a.date >= currentStart && a.date <= currentEnd);
+  const totalSends = windowSends.length;
+
+  const attributionRows = await sql`
+    SELECT e.event, e.date AS reply_date, e.created_at AS reply_created_at,
+      (SELECT fs.step FROM followup_sends fs WHERE fs.lead_id = e.lead_id AND fs.date <= e.date ORDER BY fs.step DESC LIMIT 1) AS attributed_step,
+      (SELECT fs.date FROM followup_sends fs WHERE fs.lead_id = e.lead_id AND fs.date <= e.date ORDER BY fs.step DESC LIMIT 1) AS followup_send_date,
+      (SELECT min(o.created_at) FROM outreaches o WHERE o.workspace_id = l.workspace_id AND o.status = 'sent' AND o.platform = l.platform
+        AND ((o.username <> '' AND lower(o.username) = lower(l.username)) OR (o.username = '' AND o.profile_url <> '' AND lower(o.profile_url) = lower(l.profile_url)))
+      ) AS opener_created_at
+    FROM lead_events e
+    JOIN leads l ON l.id = e.lead_id
+    WHERE e.workspace_id = ${workspaceId} AND e.event IN ('positive_reply', 'dead', 'reply')
+      AND e.date >= ${currentStart} AND e.date <= ${currentEnd}
+      ${platformLeadClause}
+  `;
+  const totalReplies = attributionRows.length;
+
+  const messageBuckets = { opener: 0, 1: 0, 2: 0, 3: 0 };
+  let repliesFromFollowups = 0;
+  const latencyHours = [];
+  attributionRows.forEach(r => {
+    const step = r.attributed_step !== null ? Math.min(3, Number(r.attributed_step)) : null;
+    if (step === null) {
+      messageBuckets.opener++;
+    } else {
+      messageBuckets[step]++;
+      repliesFromFollowups++;
+    }
+    const sendTime = step === null
+      ? (r.opener_created_at ? new Date(r.opener_created_at) : null)
+      : new Date(r.followup_send_date + 'T00:00:00');
+    if (sendTime && r.reply_created_at) {
+      const hours = (new Date(r.reply_created_at) - sendTime) / 3600000;
+      if (hours >= 0) latencyHours.push(hours);
+    }
+  });
+
+  // "Which message gets the reply" is deliberately lifetime/cumulative, not
+  // scoped to the range tabs — same reasoning as the existing Opener A/B
+  // tab. A follow-up sent near the end of one period often isn't replied to
+  // until the next, so matching a period's follow-up *sends* against that
+  // same period's reply *events* would compare two different cohorts (and
+  // can show a rate over 100% on a quiet period, confirmed while testing
+  // this against real data) — this sidesteps it by never slicing by period
+  // in the first place.
+  const [allTimeAttributionRows, followupSendCounts] = await Promise.all([
+    sql`
+      SELECT
+        (SELECT fs.step FROM followup_sends fs WHERE fs.lead_id = e.lead_id AND fs.date <= e.date ORDER BY fs.step DESC LIMIT 1) AS attributed_step
+      FROM lead_events e
+      JOIN leads l ON l.id = e.lead_id
+      WHERE e.workspace_id = ${workspaceId} AND e.event IN ('positive_reply', 'dead', 'reply')
+        ${platformLeadClause}
+    `,
+    sql`
+      SELECT fs.step, count(*) FROM followup_sends fs JOIN leads l ON l.id = fs.lead_id
+      WHERE fs.workspace_id = ${workspaceId}
+      ${platformLeadClause}
+      GROUP BY fs.step
+    `
+  ]);
+  const [{ count: allTimeOpenerSends }] = await sql`SELECT count(*) FROM outreaches o WHERE o.workspace_id = ${workspaceId} AND o.status = 'sent' ${platform === 'all' ? sql`` : sql`AND o.platform = ${platform}`}`;
+  const allTimeMessageBuckets = { opener: 0, 1: 0, 2: 0, 3: 0 };
+  allTimeAttributionRows.forEach(r => {
+    const step = r.attributed_step !== null ? Math.min(3, Number(r.attributed_step)) : null;
+    if (step === null) allTimeMessageBuckets.opener++; else allTimeMessageBuckets[step]++;
+  });
+  const followupSentByStep = {};
+  followupSendCounts.forEach(r => { followupSentByStep[r.step] = Number(r.count); });
+
+  const whichMessage = [
+    { key: 'opener', label: 'Opener', sends: Number(allTimeOpenerSends), replies: allTimeMessageBuckets.opener, replyRate: rateOf(allTimeMessageBuckets.opener, Number(allTimeOpenerSends)) },
+    ...[1, 2, 3].map(step => ({
+      key: `followup${step}`, label: FOLLOWUP_STEP_LABELS[step],
+      sends: followupSentByStep[step] || 0, replies: allTimeMessageBuckets[step],
+      replyRate: rateOf(allTimeMessageBuckets[step], followupSentByStep[step] || 0)
+    }))
+  ];
+
+  const byFollowerCount = FOLLOWER_COUNT_BUCKETS.map(b => {
+    const inBucket = windowSends.filter(a => a.followers !== null && b.test(a.followers));
+    return { key: b.key, label: b.label, sends: inBucket.length, replyRate: rateOf(inBucket.filter(a => a.replied).length, inBucket.length) };
+  });
+
+  const byRecencyPosted = RECENCY_POSTED_BUCKETS.map(b => {
+    const inBucket = windowSends.filter(a => a.lastPostWeeks !== null && b.test(a.lastPostWeeks));
+    return { key: b.key, label: b.label, sends: inBucket.length, replyRate: rateOf(inBucket.filter(a => a.replied).length, inBucket.length) };
+  });
+
+  const totalWithLatency = latencyHours.length;
+  const howFastRepliesArrive = REPLY_LATENCY_BUCKETS.map(b => {
+    const count = latencyHours.filter(b.test).length;
+    return { key: b.key, label: b.label, replies: count, pctOfReplies: rateOf(count, totalWithLatency) };
+  });
+
+  const sentimentRows = await sql`
+    SELECT e.sentiment, count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id
+    WHERE e.workspace_id = ${workspaceId} AND e.event IN ('positive_reply', 'dead', 'reply')
+      AND e.date >= ${currentStart} AND e.date <= ${currentEnd}
+      ${platformLeadClause}
+    GROUP BY e.sentiment
+  `;
+  const sentimentCounts = {};
+  sentimentRows.forEach(r => { sentimentCounts[r.sentiment || 'untagged'] = Number(r.count); });
+  const whatRepliesSay = [
+    ...Object.entries(REPLY_SENTIMENT_LABELS).map(([key, label]) => ({ key, label, replies: sentimentCounts[key] || 0, pctOfReplies: rateOf(sentimentCounts[key] || 0, totalReplies) })),
+    { key: 'untagged', label: 'Untagged', replies: sentimentCounts.untagged || 0, pctOfReplies: rateOf(sentimentCounts.untagged || 0, totalReplies) }
+  ];
+
+  const [[{ count: followupsSentCount }]] = await Promise.all([
+    sql`SELECT count(*) FROM followup_sends fs JOIN leads l ON l.id = fs.lead_id WHERE fs.workspace_id = ${workspaceId} AND fs.date >= ${currentStart} AND fs.date <= ${currentEnd} ${platformLeadClause}`
+  ]);
+
+  res.json({
+    range, totalSends, totalReplies, followupsSent: Number(followupsSentCount),
+    repliesFromFollowupsPct: rateOf(repliesFromFollowups, totalReplies),
+    repliesWithin24hPct: rateOf(latencyHours.filter(h => h < 24).length, totalWithLatency),
+    whichMessage, byFollowerCount, byRecencyPosted, howFastRepliesArrive, whatRepliesSay
+  });
+}));
 
 // ---------- LEADS ----------
 

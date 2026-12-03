@@ -1173,6 +1173,7 @@
             <button type="button" class="range-tab" data-mode="send-times">Send times</button>
             <button type="button" class="range-tab" data-mode="openers">Opener A/B test</button>
             <button type="button" class="range-tab" data-mode="accounts">Account health</button>
+            <button type="button" class="range-tab" data-mode="audience">Audience &amp; follow-ups</button>
           </div>
           <button type="button" id="analytics-export-csv-btn" class="btn-secondary">Export CSV</button>
         </div>
@@ -1463,6 +1464,64 @@
               <div id="ah-event-log" class="ah-event-log"></div>
             </div>
           </div>
+        </div>
+      </div>
+
+      <div id="analytics-audience-section" class="hidden">
+        <div class="row-between leads-header" style="margin-bottom:14px;">
+          <div class="range-tabs" id="au-range-tabs">
+            <button data-range="week" class="range-tab">This week</button>
+            <button data-range="month" class="range-tab active">This month</button>
+            <button data-range="3months" class="range-tab">3 months</button>
+            <button data-range="year" class="range-tab">This year</button>
+            <button data-range="all" class="range-tab">All time</button>
+          </div>
+          <div class="range-tabs" id="au-platform-tabs">
+            <button type="button" class="range-tab" data-platform="instagram">Instagram</button>
+            <button type="button" class="range-tab" data-platform="threads">Threads</button>
+            <button type="button" class="range-tab" data-platform="linkedin">LinkedIn</button>
+            <button type="button" class="range-tab active" data-platform="all">All</button>
+          </div>
+        </div>
+        <p class="muted" style="max-width:720px;" id="au-sub">Which messages, follow-ups and lead types actually produce replies in this period.</p>
+
+        <div class="an-tiles-row">
+          <div class="card an-tile"><span class="muted">Sends</span><span class="an-tile-value" id="au-tile-sends">–</span></div>
+          <div class="card an-tile"><span class="muted">Replies</span><span class="an-tile-value" id="au-tile-replies">–</span></div>
+          <div class="card an-tile"><span class="muted">Replies from follow-ups</span><span class="an-tile-value" id="au-tile-followup-pct">–</span></div>
+          <div class="card an-tile"><span class="muted">Replies within 24h</span><span class="an-tile-value" id="au-tile-24h">–</span></div>
+        </div>
+
+        <div class="an-weekday-row">
+          <div class="card" style="flex:1 1 420px;">
+            <h3>Which message gets the reply</h3>
+            <p class="muted">Reply rate per touch, lifetime. Follow-ups convert at a lower rate, but still add up.</p>
+            <div id="au-which-message" class="au-bar-list"></div>
+          </div>
+          <div class="card" style="flex:1 1 420px;">
+            <h3>Reply rate by follower count</h3>
+            <p class="muted">Smaller creators answer more often. Use this to decide who gets the first slots each day.</p>
+            <div id="au-by-followers" class="au-bar-list"></div>
+          </div>
+        </div>
+
+        <div class="an-weekday-row">
+          <div class="card" style="flex:1 1 420px;">
+            <h3>Reply rate by how recently they posted</h3>
+            <p class="muted">Leads who posted recently are in the app and reply faster.</p>
+            <div id="au-by-recency" class="au-bar-list"></div>
+          </div>
+          <div class="card" style="flex:1 1 420px;">
+            <h3>How fast leads reply</h3>
+            <p class="muted">Share of all replies by time since the message was sent. Follow-up timing is date-level, not exact.</p>
+            <div id="au-by-latency" class="au-bar-list"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>What the replies say</h3>
+          <p class="muted">Sentiment of every reply in this period — only ever tagged going forward, so older replies show as untagged.</p>
+          <div id="au-sentiment" class="au-bar-list"></div>
         </div>
       </div>
     </section>
