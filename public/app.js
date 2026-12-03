@@ -4474,6 +4474,24 @@ async function loadAnalyticsOpeners() {
   }
 }
 
+const AH_STATUS_LABELS = { healthy: 'Healthy', watch: 'Watch', warming_up: 'Warming up' };
+const AH_STATUS_CLASS = { healthy: 'positive', watch: 'negative', warming_up: '' };
+
+function sparklinePath(series, w, h) {
+  const vals = series.map(s => s.replyRate);
+  const known = vals.filter(v => v !== null && v !== undefined);
+  if (known.length < 2) return '';
+  const max = Math.max(1, ...known);
+  const stepX = w / (series.length - 1);
+  let d = '';
+  series.forEach((s, i) => {
+    if (s.replyRate === null || s.replyRate === undefined) return;
+    const x = i * stepX, y = h - (s.replyRate / max) * h;
+    d += (d ? ' L ' : 'M ') + x + ' ' + y;
+  });
+  return d;
+}
+
 async function loadAnalyticsAccounts() {
   try {
     const data = await fetchJson('/api/analytics/accounts');
@@ -4489,13 +4507,17 @@ async function loadAnalyticsAccounts() {
       const vsText = delta == null ? '' : `${delta > 0 ? '+' : ''}${delta} pts vs other accounts`;
       const vsColor = delta == null ? 'var(--muted)' : delta > 0 ? 'var(--green-dark)' : delta < 0 ? 'var(--red-dark)' : 'var(--muted)';
       const platformLabel = a.platform === 'threads' ? 'Threads' : (!a.platform || a.platform === 'instagram') ? 'Instagram' : a.platform;
+      const sparkD = a.sparkline ? sparklinePath(a.sparkline, 90, 28) : '';
       return `
-      <div class="an-account-row">
+      <div class="an-account-row ah-clickable" data-id="${a.id}">
         ${accountPhotoHtml(a)}
         <div class="an-account-identity">
           <span class="an-account-handle">${escapeHtml(platformLabel)} · @${escapeHtml(a.username)}</span>
           <span class="an-account-vs" style="color:${vsColor}">${escapeHtml(vsText)}</span>
         </div>
+        <span class="an-tile-delta ${AH_STATUS_CLASS[a.healthStatus] || ''}">${AH_STATUS_LABELS[a.healthStatus] || ''}</span>
+        <span style="font-weight:500;">${a.trustScore ?? '–'}<span class="muted" style="font-size:0.75rem;"> trust</span></span>
+        <svg width="90" height="28" class="ah-sparkline">${sparkD ? `<path d="${sparkD}" fill="none" stroke="var(--accent)" stroke-width="2"/>` : ''}</svg>
         <div class="an-account-stats">
           <div class="an-account-stat"><span>Sends</span><span>${a.sends}</span></div>
           <div class="an-account-stat"><span>Reply rate</span><span>${a.replyRate != null ? a.replyRate + '%' : '–'}</span></div>
@@ -4505,9 +4527,214 @@ async function loadAnalyticsAccounts() {
         </div>
       </div>`;
     }).join('');
+
+    if (!ahSelectedAccountId && leaderboard.length > 0) {
+      ahSelectedAccountId = leaderboard[0].id;
+      $(`#analytics-accounts-list .ah-clickable[data-id="${ahSelectedAccountId}"]`)?.classList.add('selected');
+      loadAccountHealthDetail();
+    }
   } catch (e) {
     alert(`Could not load account performance: ${e.message}`);
   }
+}
+
+$('#analytics-accounts-list').addEventListener('click', (e) => {
+  const row = e.target.closest('.ah-clickable');
+  if (!row) return;
+  $all('#analytics-accounts-list .an-account-row').forEach(r => r.classList.remove('selected'));
+  row.classList.add('selected');
+  ahSelectedAccountId = row.dataset.id;
+  loadAccountHealthDetail();
+});
+
+let ahSelectedAccountId = null;
+let ahWeeks = 8;
+
+$('#ah-weeks-tabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('.range-tab');
+  if (!btn) return;
+  $all('#ah-weeks-tabs .range-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  ahWeeks = Number(btn.dataset.weeks);
+  loadAccountHealthDetail();
+});
+
+async function loadAccountHealthDetail() {
+  if (!ahSelectedAccountId) return;
+  try {
+    const data = await fetchJson(`/api/analytics/accounts/${ahSelectedAccountId}?weeks=${ahWeeks}`);
+    $('#ah-detail').classList.remove('hidden');
+    $all('.ah-weeks-label').forEach(el => { el.textContent = ahWeeks; });
+    $('#ah-username').textContent = `@${data.username}`;
+
+    if (data.notEnoughData) {
+      $('#ah-trust-score').textContent = '–';
+      $('#ah-ring-fg').setAttribute('stroke-dasharray', '0 1000');
+      $('#ah-status-badge').textContent = 'Warming up';
+      $('#ah-status-badge').className = 'an-tile-delta';
+      $('#ah-subline').textContent = 'Not enough sends yet to compute anything.';
+      $('#ah-headline').textContent = '';
+      ['ah-stat-sends', 'ah-stat-reply-rate', 'ah-stat-prr', 'ah-stat-appts'].forEach(id => { $('#' + id).textContent = '–'; });
+      $('#ah-what-data-says').innerHTML = '';
+      $('#ah-what-to-do').textContent = '';
+      renderAhWeeklyReplyChart([], null);
+      renderAhWeeklySendsChart([], null);
+      $('#ah-score-breakdown').innerHTML = '';
+      $('#ah-last14-body').innerHTML = '';
+      renderAhEventLog(data.eventLog || []);
+      return;
+    }
+
+    const circumference = 2 * Math.PI * 34;
+    const pct = (data.trustScore || 0) / 100;
+    $('#ah-ring-fg').setAttribute('stroke-dasharray', `${circumference * pct} ${circumference}`);
+    $('#ah-trust-score').textContent = data.trustScore ?? '–';
+    $('#ah-status-badge').textContent = AH_STATUS_LABELS[data.status] || '';
+    $('#ah-status-badge').className = 'an-tile-delta ' + (AH_STATUS_CLASS[data.status] || '');
+    $('#ah-subline').textContent = `Day ${data.daysSinceFirstSend} of sending`;
+    $('#ah-headline').textContent = data.status === 'watch' ? 'Trust is slipping' : data.status === 'warming_up' ? 'Still warming up' : 'Trust looks healthy';
+
+    $('#ah-stat-sends').textContent = data.stats.sends;
+    $('#ah-stat-reply-rate').textContent = pctText(data.stats.replyRate);
+    const rrd = deltaText(data.stats.replyRateDelta);
+    $('#ah-stat-reply-rate-delta').textContent = rrd.text.replace('vs previous period', `vs previous ${ahWeeks} wks`);
+    $('#ah-stat-reply-rate-delta').className = 'an-tile-delta ' + rrd.cls;
+    $('#ah-stat-prr').textContent = pctText(data.stats.prr);
+    const prrd = deltaText(data.stats.prrDelta);
+    $('#ah-stat-prr-delta').textContent = prrd.text.replace('vs previous period', `vs previous ${ahWeeks} wks`);
+    $('#ah-stat-prr-delta').className = 'an-tile-delta ' + prrd.cls;
+    $('#ah-stat-appts').textContent = data.stats.appointmentsSet;
+
+    $('#ah-what-data-says').innerHTML = (data.whatDataSays || []).map(s => `<li>${escapeHtml(s)}</li>`).join('') || '<li class="muted">Nothing notable this period.</li>';
+    $('#ah-what-to-do').textContent = (data.whatToDo || [])[0] || '';
+
+    renderAhWeeklyReplyChart(data.weeklySeries, data.earlyBaselineRate);
+    renderAhWeeklySendsChart(data.weeklySends, data.weeklyCap);
+
+    $('#ah-score-breakdown').innerHTML = `
+      <div class="ah-score-row"><span>Reply-rate trend <span class="muted">weight 70%</span></span><strong>${data.replyTrendScore}/100</strong></div>
+      <div class="ah-score-bar-track"><div class="ah-score-bar-fill" style="width:${data.replyTrendScore}%"></div></div>
+      <div class="ah-score-row"><span>Blocks &amp; challenges <span class="muted">weight 30%</span></span><strong>${data.blocksScore}/100</strong></div>
+      <div class="ah-score-bar-track"><div class="ah-score-bar-fill" style="width:${data.blocksScore}%"></div></div>
+    `;
+
+    $('#ah-last14-body').innerHTML = data.last14.map(d => `
+      <tr${d.sends === 0 ? ' class="muted"' : ''}>
+        <td>${escapeHtml(d.date.slice(5))}</td>
+        <td>${d.sends > 0 ? d.sends : '–'}</td>
+        <td>${d.sends > 0 ? d.replies : '–'}</td>
+        <td>${d.sends > 0 ? pctText(d.replyRate) : '–'}</td>
+      </tr>`).join('');
+
+    renderAhEventLog(data.eventLog || []);
+  } catch (e) {
+    alert(`Could not load this account's health: ${e.message}`);
+  }
+}
+
+const AH_EVENT_LABELS = { action_block: 'Action block', login_challenge: 'Instagram login challenge', account_added: 'Account added' };
+
+function renderAhEventLog(events) {
+  $('#ah-event-log').innerHTML = events.length === 0
+    ? '<p class="muted">Nothing logged yet.</p>'
+    : events.map(e => `
+      <div class="ah-event-row" data-id="${e.id}">
+        <span class="muted">${escapeHtml(new Date(e.occurredAt).toLocaleDateString())}</span>
+        <span>${escapeHtml(AH_EVENT_LABELS[e.eventType] || e.eventType)}${e.note ? ' — ' + escapeHtml(e.note) : ''}</span>
+        ${e.eventType !== 'account_added' ? `<button type="button" class="ah-event-delete" data-id="${e.id}" title="Remove">×</button>` : ''}
+      </div>`).join('');
+}
+
+$('#ah-event-log').addEventListener('click', async (e) => {
+  const btn = e.target.closest('.ah-event-delete');
+  if (!btn || !ahSelectedAccountId) return;
+  try {
+    await fetchJson(`/api/accounts/${ahSelectedAccountId}/health-events/${btn.dataset.id}`, { method: 'DELETE' });
+    loadAccountHealthDetail();
+  } catch (err) {
+    alert(`Could not remove that entry: ${err.message}`);
+  }
+});
+
+$('#ah-log-event-btn').addEventListener('click', () => {
+  if (!ahSelectedAccountId) return;
+  $('#ah-log-event-note').value = '';
+  $('#ah-log-event-type').value = 'action_block';
+  $('#ah-log-event-modal').classList.remove('hidden');
+});
+$('#ah-log-event-cancel-btn').addEventListener('click', () => $('#ah-log-event-modal').classList.add('hidden'));
+$('#ah-log-event-confirm-btn').addEventListener('click', async () => {
+  try {
+    await fetchJson(`/api/accounts/${ahSelectedAccountId}/health-events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eventType: $('#ah-log-event-type').value, note: $('#ah-log-event-note').value })
+    });
+    $('#ah-log-event-modal').classList.add('hidden');
+    loadAccountHealthDetail();
+    loadAnalyticsAccounts();
+  } catch (e) {
+    alert(`Could not log that: ${e.message}`);
+  }
+});
+
+function renderAhWeeklyReplyChart(series, baseline) {
+  const svg = $('#ah-weekly-reply-chart');
+  svg.innerHTML = '';
+  if (!series || series.length === 0) return;
+  const W = 800, H = 260, PAD = 30;
+  const values = series.map(s => s.replyRate).filter(v => v !== null && v !== undefined);
+  const max = Math.max(5, baseline || 0, ...values);
+  const stepX = series.length > 1 ? (W - PAD * 2) / (series.length - 1) : 0;
+  let d = '';
+  series.forEach((s, i) => {
+    if (s.replyRate === null || s.replyRate === undefined) return;
+    const x = PAD + i * stepX, y = H - PAD - (s.replyRate / max) * (H - PAD * 2);
+    d += (d ? ' L ' : 'M ') + x + ' ' + y;
+  });
+  if (d) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'var(--accent)');
+    path.setAttribute('stroke-width', '2.5');
+    svg.appendChild(path);
+  }
+  if (baseline !== null && baseline !== undefined) {
+    const y = H - PAD - (baseline / max) * (H - PAD * 2);
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', PAD); line.setAttribute('x2', W - PAD);
+    line.setAttribute('y1', y); line.setAttribute('y2', y);
+    line.setAttribute('stroke', 'var(--muted)');
+    line.setAttribute('stroke-width', '1.5');
+    line.setAttribute('stroke-dasharray', '5 4');
+    svg.appendChild(line);
+  }
+  series.forEach((s, i) => {
+    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', PAD + i * stepX);
+    text.setAttribute('y', H - PAD + 14);
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('font-size', '9');
+    text.setAttribute('fill', 'var(--muted)');
+    text.textContent = s.weekStart.slice(5);
+    svg.appendChild(text);
+  });
+}
+
+function renderAhWeeklySendsChart(series, cap) {
+  const el = $('#ah-weekly-sends-chart');
+  if (!series || series.length === 0) { el.innerHTML = ''; return; }
+  const max = Math.max(1, cap || 0, ...series.map(s => s.sends));
+  el.innerHTML = series.map(s => {
+    const h = Math.max(2, (s.sends / max) * 100);
+    return `
+      <div class="st-hour-col" title="${escapeHtml(s.weekStart)} — ${s.sends} sent">
+        <span class="st-hour-val">${s.sends}</span>
+        <div class="st-hour-bar" style="height:${h}px;width:60%;"></div>
+        <span class="st-hour-label">${escapeHtml(s.weekStart.slice(5))}</span>
+      </div>`;
+  }).join('');
 }
 
 // ---------- Analytics CSV export ----------

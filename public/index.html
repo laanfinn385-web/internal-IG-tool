@@ -1172,7 +1172,7 @@
             <button type="button" class="range-tab active" data-mode="overview">Overview</button>
             <button type="button" class="range-tab" data-mode="send-times">Send times</button>
             <button type="button" class="range-tab" data-mode="openers">Opener A/B test</button>
-            <button type="button" class="range-tab" data-mode="accounts">Account performance</button>
+            <button type="button" class="range-tab" data-mode="accounts">Account health</button>
           </div>
           <button type="button" id="analytics-export-csv-btn" class="btn-secondary">Export CSV</button>
         </div>
@@ -1388,12 +1388,103 @@
       </div>
 
       <div id="analytics-accounts-section" class="hidden">
-        <p class="muted" style="max-width:720px;">Instagram only, lifetime. Each account is ranked by positive reply rate and compared with the average of your other accounts.</p>
+        <p class="muted" style="max-width:720px;">Pick an account to see its full history. A reply rate that keeps sliding while your copy and targeting stay the same is the usual sign Instagram is trusting the account less.</p>
         <p class="muted hidden" id="analytics-accounts-need-more">Add a second Instagram account to compare performance between accounts.</p>
         <div id="analytics-accounts-list" class="an-accounts-list"></div>
         <p class="muted hidden" id="analytics-accounts-empty">No accounts with data yet.</p>
+
+        <div id="ah-detail" class="hidden">
+          <div class="card ah-header-card">
+            <div class="ah-trust-ring" id="ah-trust-ring">
+              <svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34" class="ah-ring-bg"/><circle cx="40" cy="40" r="34" class="ah-ring-fg" id="ah-ring-fg"/></svg>
+              <div class="ah-trust-ring-label"><span id="ah-trust-score">–</span><span class="muted">trust score</span></div>
+            </div>
+            <div class="ah-header-main">
+              <div class="row-between" style="align-items:center;">
+                <span class="ah-username" id="ah-username">@</span>
+                <span class="an-tile-delta" id="ah-status-badge"></span>
+              </div>
+              <span class="muted" id="ah-subline"></span>
+              <span id="ah-headline" style="font-size:1.1rem;font-weight:500;"></span>
+            </div>
+            <div class="range-tabs" id="ah-weeks-tabs">
+              <button type="button" class="range-tab" data-weeks="4">4 weeks</button>
+              <button type="button" class="range-tab active" data-weeks="8">8 weeks</button>
+              <button type="button" class="range-tab" data-weeks="12">12 weeks</button>
+            </div>
+          </div>
+
+          <div class="an-tiles-row">
+            <div class="card an-tile"><span class="muted">Sends, last <span class="ah-weeks-label">8</span> weeks</span><span class="an-tile-value" id="ah-stat-sends">–</span></div>
+            <div class="card an-tile"><span class="muted">Reply rate</span><span class="an-tile-value" id="ah-stat-reply-rate">–</span><span class="an-tile-delta" id="ah-stat-reply-rate-delta"></span></div>
+            <div class="card an-tile"><span class="muted">Positive reply rate</span><span class="an-tile-value" id="ah-stat-prr">–</span><span class="an-tile-delta" id="ah-stat-prr-delta"></span></div>
+            <div class="card an-tile"><span class="muted">Appointments set</span><span class="an-tile-value" id="ah-stat-appts">–</span></div>
+          </div>
+
+          <div class="an-weekday-row">
+            <div class="card" style="flex:7 1 420px;">
+              <h3>What the data says</h3>
+              <ul class="st-recommendations" id="ah-what-data-says"></ul>
+            </div>
+            <div class="an-weekday-cta" style="flex:5 1 260px;">
+              <span class="an-weekday-cta-eyebrow">What to do</span>
+              <p id="ah-what-to-do"></p>
+            </div>
+          </div>
+
+          <div class="card chart-card">
+            <h3>Reply rate by week</h3>
+            <p class="muted">Dashed line is this account's own early baseline — a line sliding under it is the warning sign.</p>
+            <div class="an-hero-chart"><svg id="ah-weekly-reply-chart" viewBox="0 0 800 260" preserveAspectRatio="none"></svg></div>
+          </div>
+
+          <div class="an-weekday-row">
+            <div class="card" style="flex:1 1 420px;">
+              <h3>Weekly sends</h3>
+              <p class="muted">Dashed line is the cap implied by this account's timing sequence.</p>
+              <div id="ah-weekly-sends-chart" class="st-hour-chart" style="height:120px;"></div>
+            </div>
+            <div class="card" style="flex:1 1 320px;">
+              <h3>How the trust score is built</h3>
+              <div class="ah-score-breakdown" id="ah-score-breakdown"></div>
+            </div>
+          </div>
+
+          <div class="an-weekday-row">
+            <div class="card" style="flex:1 1 420px;">
+              <h3>Last 14 days</h3>
+              <table class="ah-table"><thead><tr><th>Day</th><th>Sent</th><th>Replies</th><th>Reply rate</th></tr></thead><tbody id="ah-last14-body"></tbody></table>
+            </div>
+            <div class="card" style="flex:1 1 320px;">
+              <div class="row-between" style="align-items:center;">
+                <h3 style="margin:0;">Event log</h3>
+                <button type="button" class="btn-secondary" id="ah-log-event-btn" style="padding:4px 10px;font-size:0.8rem;">+ Log a block/challenge</button>
+              </div>
+              <div id="ah-event-log" class="ah-event-log"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
+
+    <div id="ah-log-event-modal" class="modal-overlay hidden">
+      <div class="modal">
+        <h3>Log a block or challenge</h3>
+        <label>Type
+          <select id="ah-log-event-type">
+            <option value="action_block">Action block</option>
+            <option value="login_challenge">Login challenge</option>
+          </select>
+        </label>
+        <label>Note (optional)
+          <input type="text" id="ah-log-event-note" placeholder="e.g. 24h send pause">
+        </label>
+        <div class="modal-actions">
+          <button id="ah-log-event-cancel-btn" class="btn-secondary">Cancel</button>
+          <button id="ah-log-event-confirm-btn" class="btn-primary">Log it</button>
+        </div>
+      </div>
+    </div>
 
     <!-- CLIENT PORTAL (admin side) — only reachable when the active profile
          is a client account. Ported from the Claude Design prototype

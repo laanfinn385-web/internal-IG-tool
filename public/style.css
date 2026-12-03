@@ -622,6 +622,39 @@ input:focus, textarea:focus, select:focus {
 .an-account-stat span:first-child { font-size: 0.76rem; color: var(--muted); }
 .an-account-stat span:last-child { font-size: 1.1rem; font-weight: 500; }
 
+.ah-clickable { cursor: pointer; transition: box-shadow 0.15s; }
+.ah-clickable:hover { box-shadow: var(--shadow); }
+.an-account-row.selected { box-shadow: 0 0 0 2px var(--accent) inset; }
+.ah-sparkline { flex-shrink: 0; }
+
+.ah-header-card { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; }
+.ah-trust-ring { position: relative; width: 80px; height: 80px; flex-shrink: 0; }
+.ah-trust-ring svg { width: 80px; height: 80px; transform: rotate(-90deg); }
+.ah-ring-bg, .ah-ring-fg { fill: none; stroke-width: 7; }
+.ah-ring-bg { stroke: var(--card-bg-alt); }
+.ah-ring-fg { stroke: var(--accent); stroke-linecap: round; transition: stroke-dasharray 0.4s; }
+.ah-trust-ring-label { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ah-trust-ring-label span:first-child { font-size: 1.4rem; font-weight: 500; }
+.ah-trust-ring-label span:last-child { font-size: 0.62rem; }
+.ah-header-main { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ah-username { font-size: 1.3rem; font-weight: 500; }
+
+.ah-score-breakdown { display: flex; flex-direction: column; gap: 6px; }
+.ah-score-row { display: flex; justify-content: space-between; font-size: 0.9rem; margin-top: 10px; }
+.ah-score-row:first-child { margin-top: 0; }
+.ah-score-bar-track { height: 6px; background: var(--card-bg-alt); border-radius: var(--r-pill); overflow: hidden; }
+.ah-score-bar-fill { height: 100%; background: var(--accent); border-radius: var(--r-pill); }
+
+.ah-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.ah-table th { text-align: left; color: var(--muted); font-weight: 400; font-size: 0.78rem; padding: 4px 6px; }
+.ah-table td { padding: 5px 6px; border-top: 1px solid var(--card-bg-alt); }
+
+.ah-event-log { display: flex; flex-direction: column; gap: 10px; }
+.ah-event-row { display: flex; align-items: center; gap: 10px; font-size: 0.88rem; }
+.ah-event-row > span:nth-child(2) { flex: 1; }
+.ah-event-delete { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1; padding: 2px 6px; }
+.ah-event-delete:hover { color: var(--red); }
+
 .donut-legend-item { display: flex; align-items: center; gap: 7px; font-size: 0.8rem; }
 .donut-legend-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
 .donut-legend-label { color: var(--text); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
