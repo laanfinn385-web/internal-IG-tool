@@ -1340,7 +1340,7 @@ const MIN_BUCKET_SENDS = 10; // below this, a bucket's rate is too noisy to call
 
 async function loadReplyAttributedSends(workspaceId, platform) {
   const rows = await sql`
-    SELECT o.date, o.created_at,
+    SELECT o.date, o.created_at, o.account_id,
       l.ever_positive_reply, l.ever_reply,
       EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id = l.id AND e.event = 'dead') AS dead
     FROM outreaches o
@@ -1355,6 +1355,7 @@ async function loadReplyAttributedSends(workspaceId, platform) {
     const d = new Date(r.created_at);
     return {
       date: r.date,
+      accountId: r.account_id,
       hour: Number(HOUR_FMT.format(d)),
       weekday: WEEKDAY_FMT.format(d), // 'Mon' .. 'Sun'
       replied: !!(r.ever_positive_reply || r.ever_reply || r.dead),
@@ -1376,6 +1377,79 @@ function bestBucket(buckets) {
   const pool = eligible.length > 0 ? eligible : buckets;
   if (pool.length === 0) return null;
   return pool.reduce((best, b) => ((b.replyRate ?? -1) > (best.replyRate ?? -1) ? b : best), pool[0]);
+}
+
+// Account health trust score — built from exactly two real signals per
+// Finn's call (seen rate/inbox placement aren't obtainable from Instagram
+// at all, so they're left out rather than faked):
+//   - reply-rate trend (70%): this account's reply rate over its last 28
+//     days of sending vs. its own early baseline (its first 28 days) — a
+//     ratio, not an absolute number, since a 15%-reply-rate account and a
+//     25%-reply-rate account can both be "trending down" the same way.
+//   - blocks/challenges (30%): manually-logged account_health_events in
+//     the trailing 30 days — each one costs 25 points, floors at 0.
+// `sends` must already be sorted ascending by date. Returns null fields
+// when there's nothing to compute from yet (brand new account).
+function computeTrustScore(sends, recentHealthEventCount) {
+  if (sends.length === 0) return { score: null, replyTrendScore: null, blocksScore: null, baselineRate: null, recentRate: null };
+  const earliestDate = sends[0].date;
+  const today = todayStr();
+  const baselineEnd = todayStr(new Date(new Date(earliestDate + 'T00:00:00').getTime() + 27 * 86400000));
+  const baselineSends = sends.filter(a => a.date <= baselineEnd);
+  const recentStart = daysAgoStr(27);
+  const recentSends = sends.filter(a => a.date >= recentStart && a.date <= today);
+  const baselineRate = rateOf(baselineSends.filter(a => a.replied).length, baselineSends.length);
+  const recentRate = rateOf(recentSends.filter(a => a.replied).length, recentSends.length);
+
+  // Neutral default — either too new to have a real baseline yet, or the
+  // recent window's sample is too thin to call a ratio meaningful (a 0%
+  // rate off 3 sends isn't a proven decline, it's noise).
+  let replyTrendScore = 50;
+  if (baselineSends.length >= MIN_BUCKET_SENDS && recentSends.length >= MIN_BUCKET_SENDS && baselineRate !== null && baselineRate > 0 && recentRate !== null) {
+    const ratio = recentRate / baselineRate;
+    replyTrendScore = Math.max(0, Math.min(100, Math.round(50 + (ratio - 1) * 100)));
+  }
+  const blocksScore = Math.max(0, 100 - recentHealthEventCount * 25);
+  const score = Math.round(replyTrendScore * 0.7 + blocksScore * 0.3);
+  const trendReliable = baselineSends.length >= MIN_BUCKET_SENDS && recentSends.length >= MIN_BUCKET_SENDS;
+  return { score, replyTrendScore, blocksScore, baselineRate, recentRate, trendReliable };
+}
+
+function accountHealthStatus(sends, daysSinceFirstSend, trustScore) {
+  if (sends.length < 15 || daysSinceFirstSend < 14) return 'warming_up';
+  if (trustScore !== null && trustScore < 55) return 'watch';
+  return 'healthy';
+}
+
+function mondayOf(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00');
+  const day = (d.getDay() + 6) % 7; // 0 = Monday
+  d.setDate(d.getDate() - day);
+  return todayStr(d);
+}
+
+// `weeksCount` consecutive Monday-start weeks ending with the current week —
+// shared by the leaderboard's sparkline and the account detail route's own
+// weekly chart, so both read the exact same week boundaries.
+function weeklyReplyRateSeries(sends, weeksCount) {
+  const curMonday = mondayOf(todayStr());
+  const mondays = Array.from({ length: weeksCount }, (_, i) => {
+    const d = new Date(curMonday + 'T00:00:00');
+    d.setDate(d.getDate() - (weeksCount - 1 - i) * 7);
+    return todayStr(d);
+  });
+  return mondays.map(monday => {
+    const sunday = new Date(monday + 'T00:00:00');
+    sunday.setDate(sunday.getDate() + 6);
+    const sundayStr = todayStr(sunday);
+    const inWeek = sends.filter(a => a.date >= monday && a.date <= sundayStr);
+    return {
+      weekStart: monday,
+      sends: inWeek.length,
+      replyRate: rateOf(inWeek.filter(a => a.replied).length, inWeek.length),
+      positiveReplyRate: rateOf(inWeek.filter(a => a.positive).length, inWeek.length)
+    };
+  });
 }
 
 // Plain d.setMonth(d.getMonth() - n) silently overflows into the next
@@ -1885,8 +1959,162 @@ app.get('/api/analytics/accounts', asyncRoute(async (req, res) => {
   ranked.sort((a, b) => (b.prr ?? -1) - (a.prr ?? -1));
   const notEnoughData = accounts.filter(a => a.sends === 0);
 
+  // Trust score/status/sparkline — Account health's own numbers, computed
+  // from send-level timing data (loadReplyAttributedSends, via
+  // outreaches.account_id) rather than the leads-based counts above, same
+  // methodology as the account detail route below so the two never
+  // disagree with each other.
+  const [allAttributedSends, healthEventRows] = await Promise.all([
+    loadReplyAttributedSends(workspaceId, 'all'),
+    sql`SELECT account_id, occurred_at FROM account_health_events WHERE workspace_id = ${workspaceId} AND occurred_at >= now() - interval '30 days'`
+  ]);
+  const thirtyDayEventCountByAccount = {};
+  healthEventRows.forEach(r => { thirtyDayEventCountByAccount[r.account_id] = (thirtyDayEventCountByAccount[r.account_id] || 0) + 1; });
+
+  ranked.forEach(a => {
+    const sends = allAttributedSends.filter(s => s.accountId === a.id).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+    const trust = computeTrustScore(sends, thirtyDayEventCountByAccount[a.id] || 0);
+    const daysSinceFirstSend = sends.length > 0
+      ? Math.round((new Date(todayStr() + 'T00:00:00') - new Date(sends[0].date + 'T00:00:00')) / 86400000)
+      : 0;
+    a.trustScore = trust.score;
+    a.healthStatus = accountHealthStatus(sends, daysSinceFirstSend, trust.score);
+    a.sparkline = weeklyReplyRateSeries(sends, 8);
+  });
+
   res.json({ leaderboard: ranked, notEnoughData });
 }));
+
+// One account's full Account health drill-down — trust score breakdown,
+// stat tiles vs. the prior same-length window, weekly reply rate (with this
+// account's own early-baseline as a dashed reference), weekly sends vs. its
+// timing sequence's plateau cap, a last-14-days table, a merged event log,
+// its own best-hours, and rule-based "what the data says"/"what to do"
+// bullets. All computed from send-level data (loadReplyAttributedSends,
+// scoped by outreaches.account_id) rather than the leaderboard's leads-based
+// counts, same methodology as the sparkline above so the two never drift.
+app.get('/api/analytics/accounts/:id', asyncRoute(async (req, res) => {
+  const workspaceId = await getWorkspaceId(req);
+  const { id } = req.params;
+  const weeks = [4, 8, 12].includes(Number(req.query.weeks)) ? Number(req.query.weeks) : 8;
+
+  const [account] = await sql`SELECT id, username, profile_image_url, platform, timing_sequence_id, created_at FROM ig_accounts WHERE id = ${id} AND workspace_id = ${workspaceId} AND archived_at IS NULL`;
+  if (!account) return res.status(404).json({ error: 'Account not found.' });
+
+  const [allSendsRaw, healthEventRows] = await Promise.all([
+    loadReplyAttributedSends(workspaceId, 'all'),
+    sql`SELECT id, event_type, note, occurred_at FROM account_health_events WHERE account_id = ${id} AND workspace_id = ${workspaceId} ORDER BY occurred_at DESC`
+  ]);
+  const sends = allSendsRaw.filter(s => s.accountId === id).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+  const base = { id: account.id, username: account.username, profileImageUrl: account.profile_image_url, platform: account.platform };
+  if (sends.length === 0) {
+    return res.json({ ...base, notEnoughData: true, trustScore: null, status: 'warming_up', eventLog: healthEventRows.map(mapHealthEventRow) });
+  }
+
+  const today = todayStr();
+  const recentHealthEventCount = healthEventRows.filter(e => new Date(e.occurred_at) >= new Date(Date.now() - 30 * 86400000)).length;
+  const trust = computeTrustScore(sends, recentHealthEventCount);
+  const daysSinceFirstSend = Math.round((new Date(today + 'T00:00:00') - new Date(sends[0].date + 'T00:00:00')) / 86400000);
+  const status = accountHealthStatus(sends, daysSinceFirstSend, trust.score);
+
+  // Stat tiles: last `weeks` weeks vs. the same-length window before that.
+  const windowStart = daysAgoStr(weeks * 7 - 1);
+  const prevWindowEnd = daysAgoStr(weeks * 7);
+  const prevWindowStart = daysAgoStr(weeks * 14 - 1);
+  const windowSends = sends.filter(a => a.date >= windowStart && a.date <= today);
+  const prevWindowSends = sends.filter(a => a.date >= prevWindowStart && a.date <= prevWindowEnd);
+  const deltaPts = (cur, prev) => (cur === null || prev === null ? null : Math.round((cur - prev) * 10) / 10);
+
+  const [[{ count: appointmentsCount }], [{ count: prevAppointmentsCount }]] = await Promise.all([
+    sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE l.account_id = ${id} AND e.event = 'call_booked' AND e.date >= ${windowStart} AND e.date <= ${today}`,
+    sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE l.account_id = ${id} AND e.event = 'call_booked' AND e.date >= ${prevWindowStart} AND e.date <= ${prevWindowEnd}`
+  ]);
+
+  const curReplyRate = rateOf(windowSends.filter(a => a.replied).length, windowSends.length);
+  const curPrr = rateOf(windowSends.filter(a => a.positive).length, windowSends.length);
+  const prevReplyRate = rateOf(prevWindowSends.filter(a => a.replied).length, prevWindowSends.length);
+  const prevPrr = rateOf(prevWindowSends.filter(a => a.positive).length, prevWindowSends.length);
+
+  const stats = {
+    sends: windowSends.length, sendsDelta: windowSends.length - prevWindowSends.length,
+    replyRate: curReplyRate, replyRateDelta: deltaPts(curReplyRate, prevReplyRate),
+    prr: curPrr, prrDelta: deltaPts(curPrr, prevPrr),
+    appointmentsSet: Number(appointmentsCount), appointmentsSetDelta: Number(appointmentsCount) - Number(prevAppointmentsCount)
+  };
+
+  // Weekly reply rate + this account's own early baseline (its first 4
+  // calendar weeks) as a dashed reference — a line sliding under it is the
+  // warning sign the mockup calls out.
+  const weeklySeries = weeklyReplyRateSeries(sends, weeks);
+  const baselineEnd = todayStr(new Date(new Date(sends[0].date + 'T00:00:00').getTime() + 27 * 86400000));
+  const baselineSends = sends.filter(a => a.date <= baselineEnd);
+  const earlyBaselineRate = rateOf(baselineSends.filter(a => a.replied).length, baselineSends.length);
+
+  // Weekly sends vs. this account's timing sequence's plateau daily limit
+  // (its eventual steady-state cap, not day 1's ramp value) — approximate,
+  // ignores rest days/pacing blocks, same as every other "implied cap" this
+  // tool already shows elsewhere.
+  let weeklyCap = null;
+  if (account.timing_sequence_id) {
+    const [plateau] = await sql`SELECT daily_limit FROM timing_sequence_ramp_days WHERE sequence_id = ${account.timing_sequence_id} AND workspace_id = ${workspaceId} ORDER BY day_number DESC LIMIT 1`;
+    if (plateau) weeklyCap = plateau.daily_limit * 7;
+  }
+  const weeklySends = weeklySeries.map(w => ({ weekStart: w.weekStart, sends: w.sends }));
+
+  // Last 14 days, day by day.
+  const last14Days = Array.from({ length: 14 }, (_, i) => daysAgoStr(13 - i));
+  const last14 = last14Days.map(date => {
+    const inDay = sends.filter(a => a.date === date);
+    return { date, sends: inDay.length, replies: inDay.filter(a => a.replied).length, replyRate: rateOf(inDay.filter(a => a.replied).length, inDay.length) };
+  });
+
+  // Event log: manually-logged blocks/challenges + one synthetic entry
+  // marking when this account was added (no historical sequence-change log
+  // exists to merge in beyond that).
+  const eventLog = [
+    ...healthEventRows.map(mapHealthEventRow),
+    { id: `account-added-${account.id}`, eventType: 'account_added', note: '', occurredAt: account.created_at }
+  ].sort((a, b) => new Date(b.occurredAt) - new Date(a.occurredAt));
+
+  // This account's own best hours, scoped to the same stat-tile window.
+  const HOURS = Array.from({ length: 24 }, (_, h) => h);
+  const hourBuckets = HOURS.map(h => {
+    const inHour = windowSends.filter(a => a.hour === h);
+    return { hour: h, sends: inHour.length, replyRate: rateOf(inHour.filter(a => a.replied).length, inHour.length) };
+  });
+
+  // Rule-based "what the data says" / "what to do" — built from the trust
+  // score's own inputs, not hardcoded copy.
+  const whatDataSays = [];
+  if (trust.trendReliable && trust.baselineRate !== null && trust.recentRate !== null && trust.recentRate < trust.baselineRate) {
+    const pctDown = Math.round((1 - trust.recentRate / trust.baselineRate) * 100);
+    whatDataSays.push(`Reply rate is down ${pctDown}% from this account's early baseline (${trust.baselineRate}% then vs ${trust.recentRate}% now).`);
+  }
+  if (recentHealthEventCount > 0) {
+    whatDataSays.push(`${recentHealthEventCount} block${recentHealthEventCount === 1 ? '' : 's'}/challenge${recentHealthEventCount === 1 ? '' : 's'} logged in the last 30 days — each one lowers this account's trust ceiling.`);
+  }
+  const whatToDo = [];
+  if (status === 'watch') {
+    whatToDo.push(`Cut this account's daily sends for a week or two, then raise the cap again once the reply rate recovers above its baseline.`);
+  } else if (status === 'warming_up') {
+    whatToDo.push(`Still warming up — not enough history yet to call this healthy or not. Check back after a couple more weeks of sending.`);
+  } else {
+    whatToDo.push(`Reply rate is holding up against its own baseline — no change needed.`);
+  }
+
+  res.json({
+    ...base, notEnoughData: false,
+    trustScore: trust.score, replyTrendScore: trust.replyTrendScore, blocksScore: trust.blocksScore,
+    status, daysSinceFirstSend, weeks,
+    stats, weeklySeries, earlyBaselineRate, weeklySends, weeklyCap,
+    last14, eventLog, hourBuckets,
+    whatDataSays, whatToDo
+  });
+}));
+function mapHealthEventRow(r) {
+  return { id: r.id, eventType: r.event_type, note: r.note, occurredAt: r.occurred_at };
+}
 
 // ---------- LEADS ----------
 
@@ -3324,7 +3552,7 @@ app.get('/api/accounts/:id/health-events', asyncRoute(async (req, res) => {
     WHERE account_id = ${req.params.id} AND workspace_id = ${workspaceId}
     ORDER BY occurred_at DESC
   `;
-  res.json({ events: rows.map(r => ({ id: r.id, eventType: r.event_type, note: r.note, occurredAt: r.occurred_at })) });
+  res.json({ events: rows.map(mapHealthEventRow) });
 }));
 
 app.post('/api/accounts/:id/health-events', asyncRoute(async (req, res) => {
