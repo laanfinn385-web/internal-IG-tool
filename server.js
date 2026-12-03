@@ -2091,10 +2091,10 @@ app.get('/api/analytics/accounts/:id', asyncRoute(async (req, res) => {
   const whatDataSays = [];
   if (trust.trendReliable && trust.baselineRate !== null && trust.recentRate !== null && trust.recentRate < trust.baselineRate) {
     const pctDown = Math.round((1 - trust.recentRate / trust.baselineRate) * 100);
-    whatDataSays.push(`Reply rate is down ${pctDown}% from this account's early baseline (${trust.baselineRate}% then vs ${trust.recentRate}% now).`);
+    whatDataSays.push(`Reply rate is down ${pctDown}% from this account's early baseline — ${trust.baselineRate}% then vs ${trust.recentRate}% now.`);
   }
   if (recentHealthEventCount > 0) {
-    whatDataSays.push(`${recentHealthEventCount} block${recentHealthEventCount === 1 ? '' : 's'}/challenge${recentHealthEventCount === 1 ? '' : 's'} logged in the last 30 days — each one lowers this account's trust ceiling.`);
+    whatDataSays.push(`${recentHealthEventCount} block${recentHealthEventCount === 1 ? '' : 's'}/challenge${recentHealthEventCount === 1 ? '' : 's'} in the last 30 days — each one lowers this account's trust ceiling.`);
   }
   const whatToDo = [];
   if (status === 'watch') {

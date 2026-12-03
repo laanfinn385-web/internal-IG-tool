@@ -2538,6 +2538,21 @@ body.has-ig-cooldown-banner .main-wrap { margin-top: 42px; }
 .an-hero-delta { font-size: 0.95rem; }
 .an-hero-chart { flex: 2 1 420px; min-width: 0; position: relative; }
 
+/* Shared chrome for every line/area chart card (legend, hover hint bar,
+   fixed-height chart area) — every chart card in the mockup has these three
+   pieces; a chart missing any of them doesn't match. */
+.chart-card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; padding-top: 4px; }
+.chart-legend-item { display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--muted); white-space: nowrap; }
+.chart-legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+.chart-legend-dot.ring { background: transparent !important; border: 2px solid currentColor; box-sizing: border-box; width: 8px; height: 8px; }
+.chart-legend-dash { width: 16px; height: 0; border-top: 2px dashed currentColor; display: inline-block; }
+.chart-hover-hint { background: var(--card-bg-alt); border-radius: var(--r-pill); padding: 10px 18px; font-size: 0.82rem; color: var(--muted); margin: 14px 0 18px; }
+.chart-area { position: relative; width: 100%; height: 280px; }
+.chart-area svg { width: 100%; height: 100%; display: block; }
+.chart-scale-legend { display: flex; align-items: center; gap: 10px; font-size: 0.78rem; color: var(--muted); margin-top: 12px; }
+.chart-scale-legend-bar { flex: 0 0 160px; height: 10px; border-radius: var(--r-pill); background: linear-gradient(to right, rgba(124,58,237,0.08), rgba(124,58,237,0.9)); }
+
 .an-funnel-row { display: flex; flex-wrap: wrap; gap: 24px; }
 .an-funnel-card { flex: 8 1 460px; min-width: 0; background: var(--card-bg-alt); display: flex; flex-direction: column; gap: 14px; }
 .an-funnel-card h3 { margin: 0 0 6px; font-size: 1.25rem; letter-spacing: -0.02em; font-weight: 500; }
@@ -2601,14 +2616,32 @@ body.has-ig-cooldown-banner .main-wrap { margin-top: 42px; }
 
 /* ===== Send times ===== */
 
+.st-hour-chart-wrap { position: relative; }
+.st-avg-line { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed var(--text); z-index: 1; pointer-events: none; }
 .st-hour-chart { display: flex; align-items: flex-end; gap: 3px; height: 150px; padding-top: 16px; }
 .st-hour-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; }
 .st-hour-val { font-size: 0.62rem; color: var(--muted); white-space: nowrap; }
 .st-hour-bar { width: 70%; min-width: 4px; border-radius: 3px 3px 1px 1px; background: var(--card-bg-alt); }
 .st-hour-bar.best { background: var(--accent); }
-.st-hour-bar.weak { background: var(--red); }
+.st-hour-bar.weak { background: #a0522d; }
 .st-hour-bar.thin { background: var(--card-bg-alt); opacity: 0.5; }
 .st-hour-label { font-size: 0.65rem; color: var(--muted); }
+
+.st-hour-volume-row { display: flex; align-items: flex-end; gap: 3px; height: 40px; }
+.st-hour-vol-col { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: flex-end; height: 100%; }
+.st-hour-vol-bar { width: 50%; min-width: 3px; border-radius: 4px 4px 0 0; background: #8a8a8a; }
+
+.st-rec-row { display: flex; gap: 14px; align-items: flex-start; margin-top: 18px; }
+.st-rec-row:first-child { margin-top: 0; }
+.st-rec-badge {
+  flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--text); color: var(--bg); font-size: 0.78rem; font-weight: 500;
+  display: flex; align-items: center; justify-content: center;
+}
+.st-rec-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.st-rec-title { font-size: 0.95rem; font-weight: 500; line-height: 1.3; }
+.st-rec-detail { font-size: 0.85rem; color: var(--muted); line-height: 1.35; }
+.st-rec-dot { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background: #a0522d; margin-top: 6px; }
 
 .st-heatmap-grid { display: flex; flex-direction: column; gap: 3px; overflow-x: auto; }
 .st-heatmap-row { display: grid; grid-template-columns: 36px repeat(24, 1fr); gap: 3px; align-items: center; }

@@ -1274,10 +1274,19 @@
         </div>
 
         <div class="card chart-card">
-          <h3>Reply rate over time</h3>
-          <p class="muted">Share of sends that got a reply, and share that were positive.</p>
-          <div class="an-hero-chart">
-            <svg id="an-reply-rate-chart" viewBox="0 0 800 300" preserveAspectRatio="none"></svg>
+          <div class="chart-card-header">
+            <div>
+              <h3>Reply rate over time</h3>
+              <p class="muted">Share of sends that got a reply, and share that were positive.</p>
+            </div>
+            <div class="chart-legend">
+              <span class="chart-legend-item"><span class="chart-legend-dot" style="background:var(--accent)"></span>Reply rate</span>
+              <span class="chart-legend-item"><span class="chart-legend-dot" style="background:#2f6fed"></span>Positive reply rate</span>
+            </div>
+          </div>
+          <div class="chart-hover-hint">Hover the chart for exact values</div>
+          <div class="chart-area">
+            <svg id="an-reply-rate-chart" viewBox="0 0 800 280" preserveAspectRatio="none"></svg>
             <div id="an-reply-rate-tooltip" class="chart-tooltip hidden"></div>
           </div>
         </div>
@@ -1335,33 +1344,55 @@
         <div class="card chart-card">
           <h3>Chance of a reply, hour by hour</h3>
           <p class="muted">Each bar is the reply rate of messages sent in that hour. The lower row shows how many you sent, so you can see if volume and results agree.</p>
-          <div class="range-tabs" id="st-hour-metric-tabs">
-            <button type="button" class="range-tab active" data-metric="replyRate">Reply rate</button>
-            <button type="button" class="range-tab" data-metric="positiveReplyRate">Positive reply rate</button>
-            <button type="button" class="range-tab" data-metric="sends">Send volume</button>
+          <div class="chart-legend" id="st-hour-legend"></div>
+          <div class="chart-hover-hint">Hover an hour for exact numbers</div>
+          <p class="muted" style="font-size:0.72rem;margin:0 0 4px;">reply rate by hour</p>
+          <div class="st-hour-chart-wrap">
+            <div id="st-avg-line" class="st-avg-line"></div>
+            <div id="st-hour-chart" class="st-hour-chart"></div>
           </div>
-          <div id="st-hour-chart" class="st-hour-chart"></div>
+          <p class="muted" style="font-size:0.72rem;margin:10px 0 4px;">Sends by hour</p>
+          <div id="st-hour-volume-row" class="st-hour-volume-row"></div>
         </div>
 
         <div class="card chart-card">
           <h3>Day and hour heatmap</h3>
           <p class="muted">Darker cells mean a higher reply rate for that hour. Pale cells have fewer than 4 sends — treat them as unknown, not bad.</p>
+          <div class="chart-hover-hint">Hover a cell for exact numbers</div>
           <div id="st-heatmap" class="st-heatmap"></div>
+          <div class="chart-scale-legend"><span>0%</span><span class="chart-scale-legend-bar"></span><span id="st-heatmap-max">–</span></div>
         </div>
 
         <div class="card chart-card">
           <h3>Sending history, last 30 days</h3>
           <p class="muted">How many messages went out each day, split by time of day.</p>
-          <div class="an-hero-chart">
+          <div class="chart-legend">
+            <span class="chart-legend-item"><span class="chart-legend-dot" style="background:var(--accent)"></span>Evening <span class="muted">17:00–22:00</span></span>
+            <span class="chart-legend-item"><span class="chart-legend-dot" style="background:#2f6fed"></span>Afternoon <span class="muted">12:00–17:00</span></span>
+            <span class="chart-legend-item"><span class="chart-legend-dot" style="background:#a8c7fa"></span>Morning <span class="muted">05:00–12:00</span></span>
+            <span class="chart-legend-item"><span class="chart-legend-dot" style="background:#4a4a4a"></span>Night <span class="muted">22:00–05:00</span></span>
+          </div>
+          <div class="chart-hover-hint">Hover a day for exact numbers</div>
+          <div class="chart-area" style="height:260px;">
             <svg id="st-history-chart" viewBox="0 0 800 260" preserveAspectRatio="none"></svg>
           </div>
         </div>
 
         <div class="card chart-card">
-          <h3>Daily reply rate</h3>
-          <p class="muted">With a 7-day rolling average to smooth out quiet days.</p>
-          <div class="an-hero-chart">
+          <div class="chart-card-header">
+            <div>
+              <h3>Daily reply rate</h3>
+              <p class="muted">With a 7-day rolling average to smooth out quiet days.</p>
+            </div>
+            <div class="chart-legend">
+              <span class="chart-legend-item"><span class="chart-legend-dot" style="background:var(--accent)"></span>Daily reply rate</span>
+              <span class="chart-legend-item"><span class="chart-legend-dash" style="color:var(--text)"></span>7-day average</span>
+            </div>
+          </div>
+          <div class="chart-hover-hint">Hover the chart for exact values</div>
+          <div class="chart-area" style="height:260px;">
             <svg id="st-daily-reply-chart" viewBox="0 0 800 260" preserveAspectRatio="none"></svg>
+            <div id="st-daily-reply-tooltip" class="chart-tooltip hidden"></div>
           </div>
         </div>
 
@@ -1375,7 +1406,7 @@
           </div>
           <div class="card" style="flex:4 1 260px;min-width:0;">
             <h3>What to change</h3>
-            <ol class="st-recommendations" id="st-recommendations"></ol>
+            <div class="st-recommendations" id="st-recommendations"></div>
           </div>
         </div>
       </div>
@@ -1425,7 +1456,7 @@
           <div class="an-weekday-row">
             <div class="card" style="flex:7 1 420px;">
               <h3>What the data says</h3>
-              <ul class="st-recommendations" id="ah-what-data-says"></ul>
+              <div class="st-recommendations" id="ah-what-data-says"></div>
             </div>
             <div class="an-weekday-cta" style="flex:5 1 260px;">
               <span class="an-weekday-cta-eyebrow">What to do</span>
@@ -1434,16 +1465,33 @@
           </div>
 
           <div class="card chart-card">
-            <h3>Reply rate by week</h3>
-            <p class="muted">Dashed line is this account's own early baseline — a line sliding under it is the warning sign.</p>
-            <div class="an-hero-chart"><svg id="ah-weekly-reply-chart" viewBox="0 0 800 260" preserveAspectRatio="none"></svg></div>
+            <div class="chart-card-header">
+              <div>
+                <h3>Reply rate by week</h3>
+                <p class="muted">Dashed line is this account's own early baseline — a line sliding under it is the warning sign.</p>
+              </div>
+              <div class="chart-legend">
+                <span class="chart-legend-item"><span class="chart-legend-dot" style="background:var(--accent)"></span>Reply rate</span>
+                <span class="chart-legend-item"><span class="chart-legend-dot" style="background:#2f6fed"></span>Positive reply rate</span>
+                <span class="chart-legend-item"><span class="chart-legend-dot" style="background:var(--muted)"></span>Early baseline</span>
+              </div>
+            </div>
+            <div class="chart-hover-hint">Hover the chart for exact values</div>
+            <div class="chart-area" style="height:260px;">
+              <svg id="ah-weekly-reply-chart" viewBox="0 0 800 260" preserveAspectRatio="none"></svg>
+              <div id="ah-weekly-reply-tooltip" class="chart-tooltip hidden"></div>
+            </div>
           </div>
 
           <div class="an-weekday-row">
             <div class="card" style="flex:1 1 420px;">
               <h3>Weekly sends</h3>
               <p class="muted">Dashed line is the cap implied by this account's timing sequence.</p>
-              <div id="ah-weekly-sends-chart" class="st-hour-chart" style="height:120px;"></div>
+              <div class="chart-hover-hint">Hover a week for exact numbers</div>
+              <div class="st-hour-chart-wrap">
+                <div id="ah-weekly-sends-cap-line" class="st-avg-line"></div>
+                <div id="ah-weekly-sends-chart" class="st-hour-chart" style="height:120px;"></div>
+              </div>
             </div>
             <div class="card" style="flex:1 1 320px;">
               <h3>How the trust score is built</h3>
@@ -1456,12 +1504,20 @@
               <h3>Last 14 days</h3>
               <table class="ah-table"><thead><tr><th>Day</th><th>Sent</th><th>Replies</th><th>Reply rate</th></tr></thead><tbody id="ah-last14-body"></tbody></table>
             </div>
-            <div class="card" style="flex:1 1 320px;">
-              <div class="row-between" style="align-items:center;">
-                <h3 style="margin:0;">Event log</h3>
-                <button type="button" class="btn-secondary" id="ah-log-event-btn" style="padding:4px 10px;font-size:0.8rem;">+ Log a block/challenge</button>
+            <div style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;">
+              <div class="card">
+                <div class="row-between" style="align-items:center;">
+                  <h3 style="margin:0;">Event log</h3>
+                  <button type="button" class="btn-secondary" id="ah-log-event-btn" style="padding:4px 10px;font-size:0.8rem;">+ Log a block/challenge</button>
+                </div>
+                <div id="ah-event-log" class="ah-event-log"></div>
               </div>
-              <div id="ah-event-log" class="ah-event-log"></div>
+              <div class="card">
+                <h3>Best hours for this account</h3>
+                <p class="muted">Reply rate by hour over the stat-tile period. Darker is better.</p>
+                <div id="ah-best-hours-heatmap" class="st-heatmap"></div>
+                <p class="muted" id="ah-best-hours-sub" style="font-size:0.82rem;margin-top:10px;"></p>
+              </div>
             </div>
           </div>
         </div>
