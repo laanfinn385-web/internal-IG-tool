@@ -1378,43 +1378,34 @@ function bestBucket(buckets) {
   return pool.reduce((best, b) => ((b.replyRate ?? -1) > (best.replyRate ?? -1) ? b : best), pool[0]);
 }
 
-// Extracted so the client-portal's own outreach-stats endpoint (see below)
-// can reuse the exact same date-range math and funnel definitions instead
-// of re-deriving them — the only thing that route adds on top is the
-// people-reached list and the total-leads pace projection, neither of
-// which existed before the client portal.
-async function computeAnalytics(workspaceId, range, platform) {
-  const data = await loadData(workspaceId, platform);
-  const sent = data.outreaches.filter(o => o.status === 'sent');
-  // Built from todayStr() (Amsterdam-anchored) rather than `new Date()`
-  // directly — the getFullYear/getMonth/getDate/getDay getters below read
-  // whatever timezone the Date object's midnight was constructed in, and on
-  // Vercel (UTC) that would otherwise drift a day out of step with the date
-  // strings the rest of this function compares against.
-  const today = new Date(todayStr() + 'T00:00:00');
+// Plain d.setMonth(d.getMonth() - n) silently overflows into the next
+// month whenever the current day-of-month doesn't exist n months earlier
+// (e.g. May 31 minus 3 months would land on "Feb 31" -> normalizes to
+// Mar 3). Clamp to the target month's actual last day instead.
+function subtractMonths(d, n) {
+  const day = d.getDate();
+  const result = new Date(d.getFullYear(), d.getMonth() - n, 1);
+  const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+  result.setDate(Math.min(day, lastDay));
+  return result;
+}
 
+function startOfWeek(d) {
+  // Monday-start week
+  const dd = new Date(d);
+  const day = (dd.getDay() + 6) % 7; // 0 = Monday
+  dd.setDate(dd.getDate() - day);
+  return dd;
+}
+
+// Resolves one of the range-tab values into {currentStart, currentEnd,
+// prevStart, prevEnd, series, countBetween} — shared by computeAnalytics and
+// the Send times route below so both tabs' date math can never drift apart.
+// `sent` (objects with a `.date` string) only matters for the 'all' branch
+// (finds the earliest real send date) and for each series bucket's count.
+function resolveAnalyticsRange(range, today, sent) {
   function countBetween(startStr, endStr) {
     return sent.filter(o => o.date >= startStr && o.date <= endStr).length;
-  }
-
-  // Plain d.setMonth(d.getMonth() - n) silently overflows into the next
-  // month whenever the current day-of-month doesn't exist n months earlier
-  // (e.g. May 31 minus 3 months would land on "Feb 31" -> normalizes to
-  // Mar 3). Clamp to the target month's actual last day instead.
-  function subtractMonths(d, n) {
-    const day = d.getDate();
-    const result = new Date(d.getFullYear(), d.getMonth() - n, 1);
-    const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
-    result.setDate(Math.min(day, lastDay));
-    return result;
-  }
-
-  function startOfWeek(d) {
-    // Monday-start week
-    const dd = new Date(d);
-    const day = (dd.getDay() + 6) % 7; // 0 = Monday
-    dd.setDate(dd.getDate() - day);
-    return dd;
   }
 
   let currentStart, currentEnd, prevStart, prevEnd, series = [];
@@ -1498,6 +1489,25 @@ async function computeAnalytics(workspaceId, range, platform) {
       m.setMonth(m.getMonth() + 1);
     }
   }
+
+  return { currentStart, currentEnd, prevStart, prevEnd, series, countBetween };
+}
+
+// Extracted so the client-portal's own outreach-stats endpoint (see below)
+// can reuse the exact same date-range math and funnel definitions instead
+// of re-deriving them — the only thing that route adds on top is the
+// people-reached list and the total-leads pace projection, neither of
+// which existed before the client portal.
+async function computeAnalytics(workspaceId, range, platform) {
+  const data = await loadData(workspaceId, platform);
+  const sent = data.outreaches.filter(o => o.status === 'sent');
+  // Built from todayStr() (Amsterdam-anchored) rather than `new Date()`
+  // directly — the getFullYear/getMonth/getDate/getDay getters below read
+  // whatever timezone the Date object's midnight was constructed in, and on
+  // Vercel (UTC) that would otherwise drift a day out of step with the date
+  // strings the rest of this function compares against.
+  const today = new Date(todayStr() + 'T00:00:00');
+  const { currentStart, currentEnd, prevStart, prevEnd, series, countBetween } = resolveAnalyticsRange(range, today, sent);
 
   const total = countBetween(currentStart, currentEnd);
   const prevTotal = prevStart ? countBetween(prevStart, prevEnd) : null;
@@ -1631,6 +1641,134 @@ app.get('/api/analytics', asyncRoute(async (req, res) => {
   const platform = ['instagram', 'linkedin', 'threads'].includes(req.query.platform) ? req.query.platform : 'all';
   const range = req.query.range || 'month';
   res.json(await computeAnalytics(workspaceId, range, platform));
+}));
+
+const TIME_BUCKETS = [
+  { key: 'morning', label: 'Morning', range: '05:00–12:00', test: h => h >= 5 && h < 12 },
+  { key: 'afternoon', label: 'Afternoon', range: '12:00–17:00', test: h => h >= 12 && h < 17 },
+  { key: 'evening', label: 'Evening', range: '17:00–22:00', test: h => h >= 17 && h < 22 },
+  { key: 'night', label: 'Night', range: '22:00–05:00', test: h => h >= 22 || h < 5 }
+];
+function timeBucketKey(hour) {
+  return TIME_BUCKETS.find(b => b.test(hour)).key;
+}
+const WEEKDAY_FULL_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+
+// Send times tab — hour/weekday/heatmap breakdowns of the same
+// loadReplyAttributedSends data Overview's stat tiles use, plus a fixed
+// trailing-30-day view (sending history + daily reply rate) that's
+// independent of the range tabs, matching the range tabs' own current/
+// range-scoped sections above it on the mockup.
+app.get('/api/analytics/send-times', asyncRoute(async (req, res) => {
+  const workspaceId = await getWorkspaceId(req);
+  const platform = ['instagram', 'linkedin', 'threads'].includes(req.query.platform) ? req.query.platform : 'all';
+  const range = req.query.range || 'month';
+  const today = new Date(todayStr() + 'T00:00:00');
+
+  const attributedSends = await loadReplyAttributedSends(workspaceId, platform);
+  const { currentStart, currentEnd } = resolveAnalyticsRange(range, today, attributedSends);
+  const windowSends = attributedSends.filter(a => a.date >= currentStart && a.date <= currentEnd);
+  const totalSends = windowSends.length;
+  const avgReplyRate = rateOf(windowSends.filter(a => a.replied).length, totalSends);
+
+  const HOURS = Array.from({ length: 24 }, (_, h) => h);
+  const hourBuckets = HOURS.map(h => {
+    const inHour = windowSends.filter(a => a.hour === h);
+    return {
+      hour: h, sends: inHour.length,
+      replyRate: rateOf(inHour.filter(a => a.replied).length, inHour.length),
+      positiveReplyRate: rateOf(inHour.filter(a => a.positive).length, inHour.length)
+    };
+  });
+
+  // Best 3-hour window by reply rate, vs. the busiest 3-hour window by raw
+  // volume — the mockup's whole point is these two are usually different.
+  const windows = HOURS.map(startHour => {
+    const hoursInWindow = [0, 1, 2].map(o => (startHour + o) % 24);
+    const inWindow = windowSends.filter(a => hoursInWindow.includes(a.hour));
+    return { startHour, sends: inWindow.length, replyRate: rateOf(inWindow.filter(a => a.replied).length, inWindow.length) };
+  });
+  const bestWindow = bestBucket(windows);
+  const busiestWindow = windows.reduce((best, w) => (w.sends > best.sends ? w : best), windows[0]);
+  const pctInBestWindow = bestWindow ? rateOf(bestWindow.sends, totalSends) : null;
+
+  const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const heatmap = WEEKDAYS.map(weekday => HOURS.map(hour => {
+    const inCell = windowSends.filter(a => a.weekday === weekday && a.hour === hour);
+    return { weekday, hour, sends: inCell.length, replyRate: rateOf(inCell.filter(a => a.replied).length, inCell.length) };
+  }));
+
+  const replyRateByWeekday = WEEKDAYS.map(weekday => {
+    const inDay = windowSends.filter(a => a.weekday === weekday);
+    return { weekday, sends: inDay.length, replyRate: rateOf(inDay.filter(a => a.replied).length, inDay.length) };
+  });
+  const bestWeekdayBucket = bestBucket(replyRateByWeekday.filter(b => b.sends > 0));
+  const weakestWeekdayBucket = replyRateByWeekday.filter(b => b.sends >= MIN_BUCKET_SENDS)
+    .reduce((worst, b) => (worst === null || (b.replyRate ?? Infinity) < worst.replyRate ? b : worst), null);
+
+  // Fixed trailing 30 days, independent of the range tabs above — "last 30
+  // days" is itself the mockup's label for this section.
+  const dayLabels = Array.from({ length: 30 }, (_, i) => daysAgoStr(29 - i));
+  const last30Sends = attributedSends.filter(a => a.date >= dayLabels[0] && a.date <= dayLabels[29]);
+  const sendingHistory = dayLabels.map(date => {
+    const inDay = last30Sends.filter(a => a.date === date);
+    const counts = { morning: 0, afternoon: 0, evening: 0, night: 0 };
+    inDay.forEach(a => { counts[timeBucketKey(a.hour)]++; });
+    return { date, ...counts };
+  });
+  const dailyReplyRateRaw = dayLabels.map(date => {
+    const inDay = last30Sends.filter(a => a.date === date);
+    return rateOf(inDay.filter(a => a.replied).length, inDay.length);
+  });
+  const dailyReplyRate = dayLabels.map((date, i) => {
+    const windowVals = dailyReplyRateRaw.slice(Math.max(0, i - 6), i + 1).filter(v => v !== null);
+    const rollingAvg = windowVals.length > 0 ? Math.round((windowVals.reduce((a, b) => a + b, 0) / windowVals.length) * 10) / 10 : null;
+    return { date, replyRate: dailyReplyRateRaw[i], rollingAvg };
+  });
+
+  const bucketStats = TIME_BUCKETS.map(b => {
+    const inBucket = windowSends.filter(a => timeBucketKey(a.hour) === b.key);
+    return {
+      bucket: b.key, label: b.label, range: b.range, sends: inBucket.length,
+      replyRate: rateOf(inBucket.filter(a => a.replied).length, inBucket.length),
+      positiveReplyRate: rateOf(inBucket.filter(a => a.positive).length, inBucket.length),
+      pctOfSends: rateOf(inBucket.length, totalSends)
+    };
+  });
+
+  // Rule-based, built from the numbers above — not hardcoded copy.
+  const recommendations = [];
+  if (bestWindow && avgReplyRate !== null && bestWindow.replyRate !== null && bestWindow.replyRate > avgReplyRate) {
+    const endHour = (bestWindow.startHour + 3) % 24;
+    recommendations.push(
+      `Send more between ${String(bestWindow.startHour).padStart(2, '0')}:00 and ${String(endHour).padStart(2, '0')}:00 — ` +
+      `${bestWindow.replyRate}% reply rate against ${avgReplyRate}% on average, yet only ${pctInBestWindow}% of your sends go out there.`
+    );
+  }
+  const overusedWeak = hourBuckets.filter(h => h.sends >= MIN_BUCKET_SENDS && avgReplyRate !== null && (h.replyRate ?? 0) < avgReplyRate * 0.85)
+    .reduce((worst, h) => (worst === null || h.sends > worst.sends ? h : worst), null);
+  if (overusedWeak) {
+    recommendations.push(
+      `${String(overusedWeak.hour).padStart(2, '0')}:00 carries real volume (${rateOf(overusedWeak.sends, totalSends)}% of sends) but converts at ${overusedWeak.replyRate}% — under your average.`
+    );
+  }
+  if (bestWeekdayBucket && weakestWeekdayBucket && bestWeekdayBucket.weekday !== weakestWeekdayBucket.weekday) {
+    recommendations.push(
+      `${WEEKDAY_FULL_NAMES[bestWeekdayBucket.weekday]} is your best day, ${WEEKDAY_FULL_NAMES[weakestWeekdayBucket.weekday]} your weakest — ` +
+      `${bestWeekdayBucket.replyRate}% vs ${weakestWeekdayBucket.replyRate}% reply rate.`
+    );
+  }
+  if (bestWindow && bestWindow.sends < MIN_BUCKET_SENDS * 2) {
+    recommendations.push(`Your best window's sample is still thin (${bestWindow.sends} sends) — send more there for a few weeks before committing to the full shift.`);
+  }
+
+  res.json({
+    range, totalSends, avgReplyRate,
+    bestWindow, busiestWindow, pctInBestWindow,
+    hourBuckets, heatmap, replyRateByWeekday, bestWeekday: bestWeekdayBucket,
+    sendingHistory, dailyReplyRate, bucketStats,
+    recommendations
+  });
 }));
 
 // Opening-line A/B test performance — deliberately separate from the
