@@ -1980,6 +1980,11 @@ app.patch('/api/leads/:id', asyncRoute(async (req, res) => {
   const sets = [];
   const params = [];
   let i = 1;
+  // Optional, only meaningful alongside a 'stage' move that fires a
+  // reply/positive_reply event below — anything else is silently ignored
+  // rather than rejected, same as every other stray body field here.
+  const VALID_SENTIMENTS = ['interested', 'neutral', 'not_interested', 'out_of_office'];
+  const sentiment = VALID_SENTIMENTS.includes(b.sentiment) ? b.sentiment : null;
 
   // A stage change into a follow-up phase resets that phase's clock (fresh
   // day-0) and logs a dated event so period-based analytics (Positive
@@ -2081,7 +2086,7 @@ app.patch('/api/leads/:id', asyncRoute(async (req, res) => {
       // flag check based on stale data; they can't both pass the DB).
       if (enteringPositive && !current.ever_positive_reply) {
         sets.push('ever_positive_reply = true');
-        await sql`INSERT INTO lead_events (id, workspace_id, lead_id, event, date) VALUES (${crypto.randomUUID()}, ${workspaceId}, ${id},'positive_reply', ${today}) ON CONFLICT (lead_id, event) DO NOTHING`;
+        await sql`INSERT INTO lead_events (id, workspace_id, lead_id, event, date, sentiment) VALUES (${crypto.randomUUID()}, ${workspaceId}, ${id},'positive_reply', ${today}, ${sentiment}) ON CONFLICT (lead_id, event) DO NOTHING`;
       }
       if (leavingPositive) {
         sets.push('ever_positive_reply = false');
@@ -2109,7 +2114,7 @@ app.patch('/api/leads/:id', asyncRoute(async (req, res) => {
       const leavingReply = !!(currentInfo && currentInfo.registerReply) && !enteringReply;
       if (enteringReply && !current.ever_reply) {
         sets.push('ever_reply = true');
-        await sql`INSERT INTO lead_events (id, workspace_id, lead_id, event, date) VALUES (${crypto.randomUUID()}, ${workspaceId}, ${id},'reply', ${today}) ON CONFLICT (lead_id, event) DO NOTHING`;
+        await sql`INSERT INTO lead_events (id, workspace_id, lead_id, event, date, sentiment) VALUES (${crypto.randomUUID()}, ${workspaceId}, ${id},'reply', ${today}, ${sentiment}) ON CONFLICT (lead_id, event) DO NOTHING`;
       }
       if (leavingReply) {
         sets.push('ever_reply = false');
@@ -3034,6 +3039,45 @@ app.post('/api/accounts/:id/limit-schedule', asyncRoute(async (req, res) => {
 app.delete('/api/accounts/:id/limit-schedule/:scheduleId', asyncRoute(async (req, res) => {
   const workspaceId = await getWorkspaceId(req);
   await sql`DELETE FROM account_limit_schedule WHERE id = ${req.params.scheduleId} AND account_id = ${req.params.id} AND workspace_id = ${workspaceId}`;
+  res.json({ ok: true });
+}));
+
+// Account health events — a manual log of Instagram action blocks/login
+// challenges, since this tool has no automated way to detect either (no
+// read receipts or delivery status are exposed to it). Feeds Analytics'
+// Account health trust score and event log; not required for anything else
+// to function.
+const ACCOUNT_HEALTH_EVENT_TYPES = ['action_block', 'login_challenge'];
+
+app.get('/api/accounts/:id/health-events', asyncRoute(async (req, res) => {
+  const workspaceId = await getWorkspaceId(req);
+  const rows = await sql`
+    SELECT id, event_type, note, occurred_at FROM account_health_events
+    WHERE account_id = ${req.params.id} AND workspace_id = ${workspaceId}
+    ORDER BY occurred_at DESC
+  `;
+  res.json({ events: rows.map(r => ({ id: r.id, eventType: r.event_type, note: r.note, occurredAt: r.occurred_at })) });
+}));
+
+app.post('/api/accounts/:id/health-events', asyncRoute(async (req, res) => {
+  const workspaceId = await getWorkspaceId(req);
+  const { id } = req.params;
+  const [account] = await sql`SELECT id FROM ig_accounts WHERE id = ${id} AND workspace_id = ${workspaceId} AND archived_at IS NULL`;
+  if (!account) return res.status(404).json({ error: 'Account not found.' });
+  const eventType = req.body.eventType;
+  if (!ACCOUNT_HEALTH_EVENT_TYPES.includes(eventType)) return res.status(400).json({ error: 'Invalid eventType.' });
+  const note = String(req.body.note || '').trim();
+  const eventId = crypto.randomUUID();
+  await sql`
+    INSERT INTO account_health_events (id, workspace_id, account_id, event_type, note)
+    VALUES (${eventId}, ${workspaceId}, ${id}, ${eventType}, ${note})
+  `;
+  res.json({ ok: true, id: eventId });
+}));
+
+app.delete('/api/accounts/:id/health-events/:eventId', asyncRoute(async (req, res) => {
+  const workspaceId = await getWorkspaceId(req);
+  await sql`DELETE FROM account_health_events WHERE id = ${req.params.eventId} AND account_id = ${req.params.id} AND workspace_id = ${workspaceId}`;
   res.json({ ok: true });
 }));
 

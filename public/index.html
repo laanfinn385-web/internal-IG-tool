@@ -1137,6 +1137,27 @@
           </div>
         </div>
       </div>
+
+      <!-- "What did they say?" — shown when a manual stage move into a
+           "register as reply"/"register as positive reply" stage fires a
+           reply event, so Analytics' sentiment breakdown can build up over
+           time. Always skippable; a skipped reply just stays untagged. -->
+      <div id="register-reply-sentiment-modal" class="modal-overlay hidden">
+        <div class="modal">
+          <h3>What did they say?</h3>
+          <p class="muted">Optional — feeds the "What the replies say" chart in Analytics.</p>
+          <select id="register-reply-sentiment-select">
+            <option value="">Skip</option>
+            <option value="interested">Interested</option>
+            <option value="neutral">Neutral / question</option>
+            <option value="not_interested">Not interested</option>
+            <option value="out_of_office">Out of office</option>
+          </select>
+          <div class="modal-actions">
+            <button id="register-reply-sentiment-confirm-btn" class="btn-primary">Continue</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- ANALYTICS -->

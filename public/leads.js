@@ -749,6 +749,7 @@ async function updateLeadField(id, field, value) {
   // lead already has an account attached.
   if (field === 'stage' && value !== lead.stage) {
     const targetInfo = stageInfo(value);
+    const extra = {};
     const needsAccountPrompt = !!(targetInfo && targetInfo.registerSend && !lead.sendRegistered && !lead.accountId && lead.platform !== 'linkedin');
     if (needsAccountPrompt) {
       const accountId = await promptForSendAccount(lead, targetInfo.label);
@@ -760,8 +761,19 @@ async function updateLeadField(id, field, value) {
         renderLeadsTable();
         return;
       }
-      return applyLeadFieldUpdate(id, field, value, { accountId });
+      extra.accountId = accountId;
     }
+    // Same "first time entering" guard the server applies before inserting
+    // the reply/positive_reply event (ever_reply/ever_positive_reply) — a
+    // lead moving between two reply-registering stages, or already past
+    // one, shouldn't be asked again. Independent of the account prompt
+    // above — a stage (like "In conversation") can fire both.
+    const firesReplyEvent = !!(targetInfo && ((targetInfo.registerPositiveReply && !lead.everPositiveReply) || (targetInfo.registerReply && !lead.everReply)));
+    if (firesReplyEvent) {
+      const sentiment = await promptForReplySentiment();
+      if (sentiment) extra.sentiment = sentiment;
+    }
+    return applyLeadFieldUpdate(id, field, value, extra);
   }
   return applyLeadFieldUpdate(id, field, value);
 }
@@ -845,6 +857,33 @@ $('#register-send-account-cancel-btn').addEventListener('click', () => resolvePe
 $('#register-send-account-confirm-btn').addEventListener('click', () => {
   const id = $('#register-send-account-select').value;
   resolvePendingSendAccount(id || null);
+});
+
+// ---------- "What did they say?" prompt ----------
+// Shown once, the first time a lead's stage move fires a reply/positive_reply
+// event — resolves to a sentiment string, or null if skipped. Always
+// resolves (no cancel path): the stage move itself isn't gated on this,
+// only the optional tag is.
+let pendingReplySentimentResolve = null;
+
+async function promptForReplySentiment() {
+  return new Promise((resolve) => {
+    pendingReplySentimentResolve = resolve;
+    $('#register-reply-sentiment-select').value = '';
+    $('#register-reply-sentiment-modal').classList.remove('hidden');
+  });
+}
+
+function resolvePendingReplySentiment(sentiment) {
+  $('#register-reply-sentiment-modal').classList.add('hidden');
+  if (pendingReplySentimentResolve) {
+    pendingReplySentimentResolve(sentiment || null);
+    pendingReplySentimentResolve = null;
+  }
+}
+
+$('#register-reply-sentiment-confirm-btn').addEventListener('click', () => {
+  resolvePendingReplySentiment($('#register-reply-sentiment-select').value);
 });
 
 function updateStageStyling(id, lead) {
