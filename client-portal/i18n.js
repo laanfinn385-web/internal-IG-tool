@@ -72,7 +72,6 @@ const I18N_NL = {
   'We’ve picked the topics and hooks. Work through them one by one — every script you finish gets ticked off.': 'We hebben de onderwerpen en hooks al voor je gekozen. Werk ze één voor één af — elk script dat je afrondt wordt afgevinkt.',
   'To script': 'Te scripten',
   'Up next': 'Volgende', 'Select all': 'Alles selecteren', 'Clear selection': 'Selectie wissen',
-  'About 10 minutes.': 'Ongeveer 10 minuten.',
   'Want to do several in one go? Tick them below.': 'Wil je er meteen meerdere doen? Vink ze hieronder aan.',
   'Done': 'Klaar', 'Ticked off': 'Afgevinkt',
   'See where every script stands — from first draft to posted.': 'Zie precies waar elk script staat — van eerste opzet tot gepost.',

@@ -285,7 +285,6 @@ function renderCpScripting() {
   $('#cp-scripting-sub').textContent = left
     ? `Next up: ${queued[0].topic}`
     : `${firstName} has nothing waiting right now.`;
-  $('#cp-scripting-time').textContent = left ? `About ${n * 10} minutes` : '';
   $('#cp-scripting-start-btn').disabled = left === 0;
 
   const rellaLink = $('#cp-scripting-rella-link');
