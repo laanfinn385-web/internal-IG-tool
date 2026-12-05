@@ -433,7 +433,7 @@ app.delete('/api/client/formats/:id', asyncRoute(async (req, res) => {
 const CLIENT_SCRIPT_STATUSES = ['queued', 'written', 'review', 'approved', 'filmed', 'posted'];
 function mapScriptRow(r) {
   return {
-    id: r.id, formatId: r.format_id, topic: r.topic, hook: r.hook, position: r.position, status: r.status,
+    id: r.id, formatId: r.format_id, topic: r.topic, hook: r.hook, notes: r.notes, position: r.position, status: r.status,
     scriptText: r.script_text, finalText: r.final_text, wordCount: r.word_count, cutCount: r.cut_count,
     readAloudSeconds: r.read_aloud_seconds, writeSeconds: r.write_seconds,
     createdAt: r.created_at, scriptedAt: r.scripted_at, statusChangedAt: r.status_changed_at
@@ -459,8 +459,8 @@ app.post('/api/client/scripts', asyncRoute(async (req, res) => {
   const [{ max }] = await sql`SELECT COALESCE(max(position), -1) AS max FROM client_scripts WHERE workspace_id = ${workspaceId}`;
   const id = crypto.randomUUID();
   await sql`
-    INSERT INTO client_scripts (id, workspace_id, format_id, topic, hook, position, status)
-    VALUES (${id}, ${workspaceId}, ${req.body.formatId || null}, ${topic}, ${req.body.hook || ''}, ${max + 1}, 'queued')
+    INSERT INTO client_scripts (id, workspace_id, format_id, topic, hook, notes, position, status)
+    VALUES (${id}, ${workspaceId}, ${req.body.formatId || null}, ${topic}, ${req.body.hook || ''}, ${req.body.notes || ''}, ${max + 1}, 'queued')
   `;
   res.json({ ok: true, id });
 }));
@@ -471,6 +471,7 @@ app.patch('/api/client/scripts/:id', asyncRoute(async (req, res) => {
   const sets = []; const params = []; let i = 1;
   if (req.body.topic !== undefined) { sets.push(`topic = $${i++}`); params.push(String(req.body.topic).trim()); }
   if (req.body.hook !== undefined) { sets.push(`hook = $${i++}`); params.push(req.body.hook); }
+  if (req.body.notes !== undefined) { sets.push(`notes = $${i++}`); params.push(req.body.notes); }
   if (req.body.formatId !== undefined) { sets.push(`format_id = $${i++}`); params.push(req.body.formatId); }
   if (req.body.status !== undefined) {
     if (!CLIENT_SCRIPT_STATUSES.includes(req.body.status)) return res.status(400).json({ error: 'Invalid status.' });

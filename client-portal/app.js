@@ -60,10 +60,9 @@ const state = {
   milestones: [],
   outreach: null,
   scripts: [],
-  formats: [],
   // Checked-but-not-yet-started queue selection on the Scripting hub, and
-  // the active 5-step wizard session (null when not writing) — see
-  // startSession()/goStep() below.
+  // the active brain-dump wizard session (null when not writing) — see
+  // startSession() below.
   scriptingPick: [],
   session: null,
   soundOff: false,
@@ -87,17 +86,15 @@ init();
 async function init() {
   if (!state.token) return showNotFound();
   try {
-    const [homeData, outreachData, scriptsData, formatsData] = await Promise.all([
+    const [homeData, outreachData, scriptsData] = await Promise.all([
       fetchJson(`/api/client-portal/${state.token}/home`),
       fetchJson(`/api/client-portal/${state.token}/outreach`),
-      fetchJson(`/api/client-portal/${state.token}/scripts`),
-      fetchJson(`/api/client-portal/${state.token}/formats`)
+      fetchJson(`/api/client-portal/${state.token}/scripts`)
     ]);
     state.profile = homeData.profile;
     state.milestones = homeData.milestones;
     state.outreach = outreachData;
     state.scripts = scriptsData.scripts;
-    state.formats = formatsData.formats;
   } catch (e) {
     return showNotFound();
   }
@@ -446,39 +443,22 @@ function renderOutreachPeople() {
   $('#cp-people-more-btn').textContent = state.lang === 'nl' ? `Meer tonen (nog ${more})` : `Show more (${more} left)`;
 }
 
-// ---------- SCRIPTING (hub + 5-step writing wizard) ----------
+// ---------- SCRIPTING (hub + brain-dump session) ----------
 // Backed by GET/PATCH /api/client-portal/:token/scripts and
 // /scripts/:id/finish (server.js) — the client only ever sees/queues
 // against status='queued' rows; everything past 'written' (review,
 // approved, filmed, posted) is an admin-side pipeline detail the client
 // doesn't need to track here, so the "Done" list below just shows
-// done/not-done, matching what the client actually did.
+// done/not-done, matching what the client actually did. The session
+// itself is deliberately just the brain dump now — Finn writes the real
+// script himself afterward from that text (see the admin script viewer,
+// public/client-portal-admin.js).
 
-const MARK_COLORS = { y: ['#F6E7A8', '#5C4A00'], r: ['#F4D5CD', '#9A3A0A'] };
-const SESSION_COPY = [null,
-  { title: 'Get it all out.', instr: 'Write everything that comes to mind when you read your topic. Don’t edit — just dump. You have three minutes.' },
-  { title: 'Shape it into a script.', instr: 'We’ve picked the format for this one — its structure is filled in below. Rewrite it line by line, using your brain dump above.' },
-  { title: 'Trim it down.', instr: 'Anything you don’t mark stays. Mark words yellow if they could go, red if they add nothing. Click a line number to mark the whole line at once.' },
-  { title: 'Read it aloud.', instr: 'Read your script out loud, start to finish, and time yourself. If something sounds off, it is.' }
-];
+const SESSION_COPY = { title: 'Get it all out.', instr: 'Write everything that comes to mind when you read your topic. Don’t edit — just dump. You have three minutes.' };
 
 function scriptsQueued() { return state.scripts.filter(s => s.status === 'queued'); }
 function scriptsDone() { return state.scripts.filter(s => s.status !== 'queued'); }
 
-// Dutch beats come straight from the format row's own structureNl
-// (server.js/the Settings formats editor), not a static dictionary — a
-// format added or edited through that editor is required to have a
-// complete Dutch version with the same number of beats, so this is
-// always safe to use whenever the language is Dutch.
-function tpl(formatId) {
-  const f = state.formats.find(x => x.id === formatId);
-  if (!f) return '';
-  const structure = (state.lang === 'nl' && Array.isArray(f.structureNl) && f.structureNl.length) ? f.structureNl : f.structure;
-  return Array.isArray(structure) ? structure.join('\n') : '';
-}
-function formatName(f) {
-  return (state.lang === 'nl' && f.nameNl) ? f.nameNl : f.name;
-}
 function fmtClock(sec) {
   sec = Math.max(0, Math.round(sec));
   return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
@@ -602,67 +582,42 @@ function startSession(ids) {
     ids: items.map(x => x.id),
     topics: items.map(x => x.topic),
     hooks: items.map(x => x.hook),
+    notesList: items.map(x => x.notes),
     idx: 0,
-    step: 1,
-    phase: 'step',
-    brush: 'y',
+    phase: 'dump',
     cur: curFor(items[0])
   };
   goTo('session');
 }
 
 function curFor(item) {
-  const format = item.formatId || null;
   return {
-    dump: '', dumpStart: null, dumpRang: false,
-    format,
-    script: item.scriptText || (format ? tpl(format) : ''),
-    marks: {}, markedFor: null,
-    readStart: null, readAcc: 0,
-    copied: false, movedRella: false,
-    t0: Date.now(), t1: null,
-    finalCount: 0, cut: 0
+    dump: item.scriptText || '', dumpStart: null, dumpRang: false,
+    t0: Date.now(), t1: null
   };
 }
 
-function goStep(n) {
-  const ses = state.session;
-  if (n === 3 && ses.cur.markedFor !== ses.cur.script) { ses.cur.marks = {}; ses.cur.markedFor = ses.cur.script; }
-  ses.step = n;
-  try { window.scrollTo({ top: 0 }); } catch (e) {}
-  renderSession();
+function canFinish(ses) {
+  return !!ses.cur.dump.trim();
 }
 
-function stepCanNext(ses) {
-  const c = ses.cur;
-  return [!!c.dump.trim(), !!c.script.trim(), true, true][ses.step - 1];
-}
-
-function stepNext() {
-  const ses = state.session;
-  if (!stepCanNext(ses)) return;
-  if (ses.step < 4) {
-    celebrate(state.lang === 'nl' ? `Stap ${ses.step} klaar` : `Step ${ses.step} done`);
-    goStep(ses.step + 1);
-    return;
-  }
+function finishClicked() {
+  if (!canFinish(state.session)) return;
   finishCurrentScript();
 }
 
-// Surgical update of the footer's Next button, called from the dump/script
-// textarea input handlers — those deliberately skip a full
+// Surgical update of the footer's Finish button, called from the dump
+// textarea's input handler — that deliberately skips a full
 // renderSessionStepBody() to avoid stealing focus mid-keystroke (see
 // below), so without this the button's enabled look never changed as you
-// typed and looked like it was gated on the brain-dump timer finishing,
-// which it never was.
+// typed.
 function updateNextButtonLiveState() {
   const ses = state.session;
   if (!ses) return;
   const btn = document.getElementById('cp-session-next-btn');
   if (!btn) return;
-  const canNext = stepCanNext(ses);
-  const isLast = ses.step === 4;
-  const bg = !canNext ? 'var(--border)' : (isLast ? 'var(--purple)' : 'var(--text)');
+  const canNext = canFinish(ses);
+  const bg = canNext ? 'var(--purple)' : 'var(--border)';
   btn.style.background = bg;
   btn.style.borderColor = bg;
   btn.style.cursor = canNext ? 'pointer' : 'not-allowed';
@@ -673,39 +628,13 @@ function setupSessionControls() {
   $('#cp-session-quit-btn').addEventListener('click', () => { state.session = null; goTo('scripting'); });
 
   $('#cp-view-session').addEventListener('click', (e) => {
-    const stepBtn = e.target.closest('[data-action="go-step"]');
-    if (stepBtn) {
-      const n = parseInt(stepBtn.dataset.step, 10);
-      if (n < state.session.step) goStep(n);
-      return;
-    }
     if (e.target.closest('[data-action="dump-timer-toggle"]')) {
       const c = state.session.cur;
       c.dumpStart = Date.now(); c.dumpRang = false;
       renderSessionStepBody();
       return;
     }
-    const trimWord = e.target.closest('[data-action="trim-word"]');
-    if (trimWord) { paintKeys([`${trimWord.dataset.li}-${trimWord.dataset.wi}`]); return; }
-    const trimLine = e.target.closest('[data-action="trim-line"]');
-    if (trimLine) {
-      const li = parseInt(trimLine.dataset.li, 10);
-      const ws = computeTrim(state.session.cur).lines[li] || [];
-      paintKeys(ws.map((_, wi) => `${li}-${wi}`));
-      return;
-    }
-    const brushBtn = e.target.closest('[data-action="brush-pick"]');
-    if (brushBtn) { state.session.brush = brushBtn.dataset.brush; renderSessionStepBody(); return; }
-
-    if (e.target.closest('[data-action="read-toggle"]')) { readToggle(); return; }
-    if (e.target.closest('[data-action="read-reset"]')) { readReset(); return; }
-    if (e.target.closest('[data-action="copy-script"]')) { copyScriptToClipboard(); return; }
-    if (e.target.closest('[data-action="make-doc"]')) { makeGoogleDoc(); return; }
-
-    if (e.target.closest('[data-action="step-back"]')) { if (state.session.step > 1) goStep(state.session.step - 1); return; }
-    if (e.target.closest('[data-action="step-next"]')) { stepNext(); return; }
-
-    if (e.target.closest('[data-action="move-rella"]')) { state.session.cur.movedRella = true; renderDoneScreen(); return; }
+    if (e.target.closest('[data-action="step-next"]')) { finishClicked(); return; }
     if (e.target.closest('[data-action="finish-script"]')) { finishScriptAndAdvance(); return; }
   });
 
@@ -719,9 +648,6 @@ function setupSessionControls() {
         const wrap = document.getElementById('cp-session-timer-btns');
         if (wrap) wrap.innerHTML = dumpTimerButtonHtml(c);
       }
-      updateNextButtonLiveState();
-    } else if (el.id === 'cp-session-script-textarea') {
-      state.session.cur.script = el.value;
       scheduleDraftSave();
       updateNextButtonLiveState();
     }
@@ -742,66 +668,30 @@ function renderSession() {
   if (state.profile.clientRellaUrl) { rellaBanner.href = state.profile.clientRellaUrl; rellaBanner.classList.remove('hidden'); }
   else rellaBanner.classList.add('hidden');
 
-  renderStepper();
   if (ses.phase === 'done') renderDoneScreen();
   else renderSessionStepBody();
 }
 
-function renderStepper() {
-  const ses = state.session;
-  const labels = [t('Brain dump'), t('Script'), t('Trim'), t('Read aloud')];
-  $('#cp-stepper').innerHTML = labels.map((label, i) => {
-    const n = i + 1;
-    const done = ses.phase === 'done' || n < ses.step;
-    const cur = ses.phase !== 'done' && n === ses.step;
-    const circleBg = done ? 'var(--purple)' : (cur ? 'var(--text)' : '#fff');
-    const circleFg = (done || cur) ? '#fff' : 'var(--muted)';
-    const circleBorder = done ? 'var(--purple)' : (cur ? 'var(--text)' : 'var(--border)');
-    const icon = done ? CHECK_SVG : String(n);
-    return `
-    <div class="cp-step">
-      <button type="button" class="cp-step-btn" data-action="go-step" data-step="${n}" style="cursor:${n < ses.step ? 'pointer' : 'default'};">
-        <span class="cp-step-circle" style="background:${circleBg};color:${circleFg};border:1.5px solid ${circleBorder};">${icon}</span>
-        <span class="cp-step-label" style="font-weight:${cur ? 600 : 450};color:${(cur || done) ? 'var(--text)' : 'var(--muted)'};">${escapeHtml(label)}</span>
-      </button>
-      ${i < labels.length - 1 ? `<span class="cp-step-line" style="background:${done ? 'var(--purple)' : 'var(--border)'};"></span>` : ''}
-    </div>`;
-  }).join('');
-}
-
-function stepHeaderHtml(n) {
-  const labels = [t('Brain dump'), t('Script'), t('Trim'), t('Read aloud')];
-  const copy = SESSION_COPY[n];
-  const eyebrow = state.lang === 'nl' ? `Stap ${n} van 4 · ${labels[n - 1]}` : `Step ${n} of 4 · ${labels[n - 1]}`;
+function stepHeaderHtml() {
   return `
     <header style="display:flex;flex-direction:column;gap:14px;">
-      <div class="cp-eyebrow"><span class="cp-dot"></span><span>${escapeHtml(eyebrow)}</span></div>
-      <h1 class="cp-h1" style="font-size:2.125rem;">${escapeHtml(t(copy.title))}</h1>
-      <p class="cp-lead">${escapeHtml(t(copy.instr))}</p>
+      <div class="cp-eyebrow"><span class="cp-dot"></span><span>${escapeHtml(t('Brain dump'))}</span></div>
+      <h1 class="cp-h1" style="font-size:2.125rem;">${escapeHtml(t(SESSION_COPY.title))}</h1>
+      <p class="cp-lead">${escapeHtml(t(SESSION_COPY.instr))}</p>
     </header>`;
 }
 
-function stepFooterHtml(n, canNext) {
-  const back = n > 1
-    ? `<button type="button" class="cp-link-btn" data-action="step-back">${escapeHtml(state.lang === 'nl' ? `← Terug naar stap ${n - 1}` : `← Back to step ${n - 1}`)}</button>`
-    : '<span></span>';
-  const isLast = n === 4;
-  const nextLabel = isLast ? t('Finish') : (state.lang === 'nl' ? `Door naar stap ${n + 1} →` : `Move on to step ${n + 1} →`);
-  const nextBg = !canNext ? 'var(--border)' : (isLast ? 'var(--purple)' : 'var(--text)');
+function stepFooterHtml(canNext) {
+  const bg = canNext ? 'var(--purple)' : 'var(--border)';
   return `
     <div class="cp-session-footer">
-      ${back}
-      <button type="button" class="cp-btn-primary" id="cp-session-next-btn" data-action="step-next" style="background:${nextBg};border-color:${nextBg};cursor:${canNext ? 'pointer' : 'not-allowed'};">${escapeHtml(nextLabel)}</button>
+      <span></span>
+      <button type="button" class="cp-btn-primary" id="cp-session-next-btn" data-action="step-next" style="background:${bg};border-color:${bg};cursor:${canNext ? 'pointer' : 'not-allowed'};">${escapeHtml(t('Finish'))}</button>
     </div>`;
 }
 
 function renderSessionStepBody() {
-  const ses = state.session;
-  const body = $('#cp-session-step-body');
-  if (ses.step === 1) body.innerHTML = stepDumpHtml();
-  else if (ses.step === 2) body.innerHTML = stepScriptHtml();
-  else if (ses.step === 3) body.innerHTML = stepTrimHtml();
-  else body.innerHTML = stepReadHtml();
+  $('#cp-session-step-body').innerHTML = stepDumpHtml();
 }
 
 function dumpTimerButtonHtml(c) {
@@ -812,13 +702,19 @@ function dumpTimerButtonHtml(c) {
 
 function stepDumpHtml() {
   const ses = state.session, c = ses.cur;
+  const notes = ses.notesList[ses.idx];
   const dumpRem = c.dumpStart ? Math.max(0, 180 - (Date.now() - c.dumpStart) / 1000) : 180;
-  return stepHeaderHtml(1) + `
+  return stepHeaderHtml() + `
     <div class="cp-session-dark-card">
       <span class="eyebrow">${escapeHtml(state.lang === 'nl' ? 'Jouw onderwerp' : 'Your topic')}</span>
       <span class="topic">${escapeHtml(ses.topics[ses.idx] || '')}</span>
       ${ses.hooks[ses.idx] ? `<span class="hook">Hook: “${escapeHtml(ses.hooks[ses.idx])}”</span>` : ''}
     </div>
+    ${notes ? `
+    <div class="cp-card cp-card-alt">
+      <div class="cp-eyebrow"><span class="cp-dot"></span><span>${escapeHtml(t('Notes for this one'))}</span></div>
+      <p class="cp-session-dump-preview">${escapeHtml(notes)}</p>
+    </div>` : ''}
     <div class="cp-card cp-card-white">
       <div class="cp-session-timer-row">
         <span class="cp-session-timer" id="cp-session-timer" style="color:${c.dumpRang ? 'var(--purple)' : 'var(--text)'};">${escapeHtml(fmtClock(dumpRem))}</span>
@@ -830,192 +726,14 @@ function stepDumpHtml() {
       </div>
       <textarea class="cp-session-textarea" id="cp-session-dump-textarea" placeholder="${escapeHtml(state.lang === 'nl' ? 'Schrijf alles op wat in je opkomt…' : 'Write everything that comes to mind…')}">${escapeHtml(c.dump)}</textarea>
     </div>
-  ` + stepFooterHtml(1, !!c.dump.trim());
-}
-
-function stepScriptHtml() {
-  const ses = state.session, c = ses.cur;
-  const sel = state.formats.find(f => f.id === c.format);
-  return stepHeaderHtml(2) + `
-    <div class="cp-card cp-card-alt">
-      <div class="cp-eyebrow"><span class="cp-dot"></span><span>${escapeHtml(t('Your brain dump'))}</span></div>
-      <p class="cp-session-dump-preview">${c.dump.trim() ? escapeHtml(c.dump) : '<span style="color:var(--muted);">—</span>'}</p>
-    </div>
-    <div class="cp-card cp-card-white">
-      <div class="cp-card-head">
-        <div style="display:flex;flex-direction:column;gap:6px;">
-          <h3 class="cp-h2">${escapeHtml(t('Your script'))}</h3>
-          <span class="cp-hint">${escapeHtml(t('One beat per line. Replace the guide text with your own words.'))}</span>
-        </div>
-        ${sel ? `<span class="cp-session-chip">${escapeHtml(formatName(sel))}</span>` : ''}
-      </div>
-      <textarea class="cp-session-textarea" id="cp-session-script-textarea" style="min-height:300px;">${escapeHtml(c.script)}</textarea>
-    </div>
-  ` + stepFooterHtml(2, !!c.script.trim());
-}
-
-function computeTrim(cur) {
-  const lines = cur.script.split('\n').map(l => l.trim().split(/\s+/).filter(Boolean));
-  const marks = cur.marks || {};
-  let cutCount = 0;
-  const finalWords = [];
-  const finalLines = [];
-  lines.forEach((ws, li) => {
-    const kept = ws.map((w, wi) => ({ w, m: marks[`${li}-${wi}`] })).filter(x => {
-      if (x.m === 'r') { cutCount++; return false; }
-      return true;
-    });
-    if (ws.length && !kept.length) return;
-    finalLines.push({ words: kept.map(x => ({ w: x.w, bg: x.m === 'y' ? '#F6E7A8' : 'transparent' })) });
-    kept.forEach(x => finalWords.push(x.w));
-  });
-  const finalText = lines
-    .map((ws, li) => ws.filter((_, wi) => marks[`${li}-${wi}`] !== 'r').join(' '))
-    .filter((l, i) => l || !lines[i].length)
-    .join('\n');
-  return { lines, finalWords, finalLines, finalText, cutCount };
-}
-
-function paintKeys(keys) {
-  const c = state.session.cur;
-  const brush = state.session.brush || 'y';
-  const all = keys.every(k => c.marks[k] === brush);
-  keys.forEach(k => {
-    if (brush === 'x' || all) delete c.marks[k];
-    else c.marks[k] = brush;
-  });
-  renderSessionStepBody();
-}
-
-function stepTrimHtml() {
-  const ses = state.session, c = ses.cur;
-  const trim = computeTrim(c);
-  const marks = c.marks || {};
-  const brush = ses.brush || 'y';
-  let cy = 0, cr = 0;
-  Object.values(marks).forEach(v => { if (v === 'y') cy++; else if (v === 'r') cr++; });
-  const linesHtml = trim.lines.map((ws, li) => {
-    if (!ws.length) return '';
-    const keys = ws.map((_, wi) => `${li}-${wi}`);
-    const m0 = marks[keys[0]];
-    const same = !!m0 && keys.every(k => marks[k] === m0);
-    const handleBg = same ? MARK_COLORS[m0][0] : '#fff';
-    const handleFg = same ? MARK_COLORS[m0][1] : 'var(--muted)';
-    const handleBorder = same ? 'transparent' : 'var(--border)';
-    const wordsHtml = ws.map((w, wi) => {
-      const m = marks[`${li}-${wi}`];
-      const bg = m ? MARK_COLORS[m][0] : 'var(--bg)';
-      const fg = m ? MARK_COLORS[m][1] : 'var(--text)';
-      const deco = m === 'r' ? 'line-through' : 'none';
-      return `<button type="button" class="cp-trim-word" style="background:${bg};color:${fg};text-decoration:${deco};" data-action="trim-word" data-li="${li}" data-wi="${wi}">${escapeHtml(w)}</button>`;
-    }).join('');
-    return `
-    <div class="cp-trim-line">
-      <button type="button" class="cp-trim-handle" style="background:${handleBg};color:${handleFg};border-color:${handleBorder};" data-action="trim-line" data-li="${li}">${li + 1}</button>
-      <div class="cp-trim-words">${wordsHtml}</div>
-    </div>`;
-  }).join('');
-  const brushNames = { y: t('Yellow'), r: t('Red'), x: t('Erase') };
-  return stepHeaderHtml(3) + `
-    <div class="cp-trim-legend">
-      <div class="cp-trim-legend-item">
-        <span class="cp-trim-legend-tag" style="background:${MARK_COLORS.y[0]};color:${MARK_COLORS.y[1]};">${escapeHtml(t('Yellow'))}</span>
-        <span class="cp-trim-legend-text">${escapeHtml(t('Adds a touch. You could cut it without breaking the script.'))}</span>
-      </div>
-      <div class="cp-trim-legend-item">
-        <span class="cp-trim-legend-tag" style="background:${MARK_COLORS.r[0]};color:${MARK_COLORS.r[1]};">${escapeHtml(t('Red'))}</span>
-        <span class="cp-trim-legend-text">${escapeHtml(t('Adds nothing. It gets deleted automatically when you move on.'))}</span>
-      </div>
-    </div>
-    <div class="cp-card cp-card-white">
-      <div class="cp-card-head">
-        <div class="cp-brush-row">
-          <span style="font-size:0.92rem;font-weight:500;">${escapeHtml(t('Marking with'))}</span>
-          ${['y', 'r', 'x'].map(k => `<button type="button" class="cp-brush-btn ${brush === k ? 'active' : ''}" style="background:${k === 'x' ? '#fff' : MARK_COLORS[k][0]};color:${k === 'x' ? 'var(--muted)' : MARK_COLORS[k][1]};" data-action="brush-pick" data-brush="${k}">${escapeHtml(brushNames[k])}</button>`).join('')}
-        </div>
-        <span class="cp-hint">${cy} ${state.lang === 'nl' ? 'geel' : 'yellow'} · ${cr} ${state.lang === 'nl' ? 'rood' : 'red'}</span>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:6px;">${linesHtml}</div>
-    </div>
-    <div class="cp-trim-note">${escapeHtml(t('Anything marked red is deleted automatically when you move on.'))}</div>
-  ` + stepFooterHtml(3, true);
-}
-
-function readToggle() {
-  const c = state.session.cur;
-  if (c.readStart) { c.readAcc += Date.now() - c.readStart; c.readStart = null; }
-  else c.readStart = Date.now();
-  renderSessionStepBody();
-}
-function readReset() {
-  const c = state.session.cur;
-  c.readStart = null; c.readAcc = 0;
-  renderSessionStepBody();
-}
-function copyScriptToClipboard() {
-  const trim = computeTrim(state.session.cur);
-  try { navigator.clipboard.writeText(trim.finalText); } catch (e) {}
-  state.session.cur.copied = true;
-  renderSessionStepBody();
-}
-function makeGoogleDoc() {
-  copyScriptToClipboard();
-  try { window.open('https://docs.new', '_blank'); } catch (e) {}
-}
-function driveUrl() {
-  return state.profile.clientDriveUrl || 'https://drive.google.com/';
-}
-
-function stepReadHtml() {
-  const ses = state.session, c = ses.cur;
-  const trim = computeTrim(c);
-  const readEl = c.readAcc + (c.readStart ? Date.now() - c.readStart : 0);
-  return stepHeaderHtml(4) + `
-    <div class="cp-final-script">
-      ${trim.finalLines.map(ln => `<p class="cp-final-line">${ln.words.map(w => `<span class="cp-final-word" style="background:${w.bg};">${escapeHtml(w.w)}</span>`).join(' ')}</p>`).join('') || `<p class="cp-final-line" style="color:var(--muted);">—</p>`}
-      <span class="cp-hint">${trim.finalWords.length} ${state.lang === 'nl' ? 'woorden · gele markeringen staan er nog, zodat jij ze hardop kunt beoordelen' : 'words · yellow marks are still there for you to judge out loud'}</span>
-    </div>
-    <div class="cp-session-dark-card" style="gap:20px;">
-      <div class="cp-session-timer-row" style="gap:16px;">
-        <div style="flex:1 1 200px;display:flex;flex-direction:column;gap:4px;">
-          <span class="eyebrow">${escapeHtml(t('Read-aloud time'))}</span>
-          <span class="cp-session-timer" id="cp-session-timer" style="color:var(--bg);">${escapeHtml(fmtClock(readEl / 1000))}</span>
-        </div>
-        <div style="display:flex;gap:8px;">
-          <button type="button" class="cp-btn-primary" style="background:#F3F0EE;color:var(--text);border-color:#F3F0EE;" data-action="read-toggle">${escapeHtml(c.readStart ? t('Pause') : (readEl ? t('Resume') : t('Start reading')))}</button>
-          <button type="button" class="cp-btn-outline" style="background:transparent;color:#F3F0EE;border-color:#F3F0EE;" data-action="read-reset">${escapeHtml(t('Reset'))}</button>
-        </div>
-      </div>
-    </div>
-    <div class="cp-handoff-grid">
-      <div class="cp-handoff-card cp-card-white">
-        <div class="cp-eyebrow"><span class="cp-dot"></span><span>${escapeHtml(t('Google Doc'))}</span></div>
-        <span style="font-size:1.375rem;letter-spacing:-0.01em;font-weight:500;">${escapeHtml(t('Make your final changes there.'))}</span>
-        <span style="font-size:0.92rem;line-height:1.45;color:var(--muted);">${escapeHtml(t('Paste it into the new Doc and tweak anything that sounded off when reading aloud and make the final finishing touches.'))}</span>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="cp-btn-primary" data-action="make-doc">${escapeHtml(t('Make the Google Doc ↗'))}</button>
-          <button type="button" class="cp-btn-outline" data-action="copy-script">${escapeHtml(c.copied ? t('Copied ✓') : t('Copy script'))}</button>
-        </div>
-      </div>
-      <div class="cp-handoff-card cp-card-alt">
-        <div class="cp-eyebrow"><span class="cp-dot"></span><span>${escapeHtml(t('Upload to Drive'))}</span></div>
-        <div style="display:flex;flex-direction:column;gap:10px;">
-          <div class="cp-handoff-step"><span class="cp-handoff-step-num">1</span><span class="cp-handoff-step-text">${escapeHtml(t('Finish your edits in the Google Doc and give it your topic as its title.'))}</span></div>
-          <div class="cp-handoff-step"><span class="cp-handoff-step-num">2</span><span class="cp-handoff-step-text">${escapeHtml(t('In the Doc, click the folder icon next to the title.'))}</span></div>
-          <div class="cp-handoff-step"><span class="cp-handoff-step-num">3</span><span class="cp-handoff-step-text">${escapeHtml(t('Choose “Shared with me” → “A&P — Scripts” and click Move. That’s it — we’ll see it straight away.'))}</span></div>
-        </div>
-        <a href="${escapeHtml(driveUrl())}" target="_blank" rel="noopener" class="cp-btn-outline cp-align-start">${escapeHtml(t('Open our Drive folder ↗'))}</a>
-      </div>
-    </div>
-  ` + stepFooterHtml(4, true);
+  ` + stepFooterHtml(!!c.dump.trim());
 }
 
 // ---------- Draft persistence ----------
-// Debounced save of the in-progress script text to the one real field the
+// Debounced save of the in-progress brain dump to the one real field the
 // backend lets the client persist pre-finish (PATCH .../scripts/:id,
 // server.js) — so a closed tab doesn't lose real writing. The brain dump
-// is deliberately NOT persisted: it's a scratch warm-up, not the content
-// that ends up in client_scripts.
+// IS the content now (there's no later editing step to lose it instead).
 
 let draftSaveTimer = null;
 function scheduleDraftSave() {
@@ -1026,7 +744,7 @@ async function saveDraftNow() {
   const ses = state.session;
   if (!ses) return;
   const id = ses.ids[ses.idx];
-  const scriptText = ses.cur.script;
+  const scriptText = ses.cur.dump;
   try {
     await sendJson('PATCH', `/api/client-portal/${state.token}/scripts/${id}`, { scriptText });
     const row = state.scripts.find(s => s.id === id);
@@ -1034,32 +752,33 @@ async function saveDraftNow() {
   } catch (e) { /* best-effort — losing an unsaved delta on a closed tab is an acceptable scope cut */ }
 }
 
+function wordCount(text) {
+  return text.trim() ? text.trim().split(/\s+/).length : 0;
+}
+
 async function finishCurrentScript() {
   const ses = state.session, c = ses.cur;
   const id = ses.ids[ses.idx];
-  const trim = computeTrim(c);
   const payload = {
-    scriptText: c.script,
-    finalText: trim.finalText,
-    wordCount: trim.finalWords.length,
-    cutCount: trim.cutCount,
-    readAloudSeconds: Math.round((c.readAcc + (c.readStart ? Date.now() - c.readStart : 0)) / 1000),
+    scriptText: c.dump,
+    finalText: c.dump,
+    wordCount: wordCount(c.dump),
+    cutCount: 0,
+    readAloudSeconds: 0,
     writeSeconds: Math.round((Date.now() - c.t0) / 1000)
   };
   try {
     await sendJson('POST', `/api/client-portal/${state.token}/scripts/${id}/finish`, payload);
   } catch (e) {
-    alert((state.lang === 'nl' ? 'Kon je script niet opslaan: ' : 'Could not save your script: ') + e.message);
+    alert((state.lang === 'nl' ? 'Kon je brainstorm niet opslaan: ' : 'Could not save your brain dump: ') + e.message);
     return;
   }
   const row = state.scripts.find(s => s.id === id);
   if (row) {
     row.status = 'written'; row.scriptedAt = new Date().toISOString();
-    row.finalText = trim.finalText; row.wordCount = payload.wordCount; row.cutCount = payload.cutCount;
+    row.finalText = payload.finalText; row.wordCount = payload.wordCount; row.cutCount = 0;
   }
   c.t1 = Date.now();
-  c.finalCount = trim.finalWords.length;
-  c.cut = trim.cutCount;
   ses.phase = 'done';
   celebrate(state.lang === 'nl' ? 'Script afgerond' : 'Script finished', true);
   renderSession();
@@ -1067,12 +786,10 @@ async function finishCurrentScript() {
 
 function finishScriptAndAdvance() {
   const ses = state.session;
-  if (!ses.cur.movedRella) return;
   const hasNext = ses.idx < ses.ids.length - 1;
   if (hasNext) {
     ses.idx += 1;
-    ses.step = 1;
-    ses.phase = 'step';
+    ses.phase = 'dump';
     ses.cur = curFor(state.scripts.find(s => s.id === ses.ids[ses.idx]));
     renderSession();
   } else {
@@ -1092,18 +809,15 @@ function renderDoneScreen() {
       <span class="cp-done-check">${CHECK_SVG}</span>
       <div style="display:flex;flex-direction:column;gap:12px;align-items:center;">
         <h1 class="cp-h1" style="font-size:2.375rem;">${escapeHtml(t('Well done.'))}</h1>
-        <p class="cp-lead" style="max-width:520px;">${escapeHtml(state.lang === 'nl' ? `“${topic}” is geschreven, hardop gelezen en klaar om gefilmd te worden.` : `“${topic}” is written, read aloud and ready for filming.`)}</p>
+        <p class="cp-lead" style="max-width:520px;">${escapeHtml(state.lang === 'nl' ? `Je brainstorm voor “${topic}” is opgeslagen.` : `Your brain dump for “${topic}” is saved.`)}</p>
       </div>
       <div class="cp-done-stats">
         <div class="cp-done-stat"><span class="value">${Math.floor(took / 60)}m ${took % 60}s</span><span class="label">${escapeHtml(t('Time to write'))}</span></div>
-        <div class="cp-done-stat"><span class="value">${c.finalCount || 0}</span><span class="label">${escapeHtml(t('Words in your script'))}</span></div>
-        <div class="cp-done-stat"><span class="value">${escapeHtml(fmtClock((c.readAcc || 0) / 1000))}</span><span class="label">${escapeHtml(t('Read-aloud time'))}</span></div>
-        <div class="cp-done-stat"><span class="value">${c.cut || 0}</span><span class="label">${escapeHtml(t('Words cut'))}</span></div>
+        <div class="cp-done-stat"><span class="value">${wordCount(c.dump)}</span><span class="label">${escapeHtml(t('Words written'))}</span></div>
       </div>
       <div class="cp-done-actions">
-        <button type="button" style="background:${c.movedRella ? 'transparent' : 'var(--purple)'};color:${c.movedRella ? 'var(--purple)' : '#fff'};border:1.5px solid var(--purple);" data-action="move-rella">${escapeHtml(c.movedRella ? t('Moved to the next stage in Rella ✓') : t('Move post on to next stage in Rella'))}</button>
-        <button type="button" style="background:${c.movedRella ? 'var(--text)' : 'var(--border)'};color:#fff;border:1.5px solid ${c.movedRella ? 'var(--text)' : 'var(--border)'};cursor:${c.movedRella ? 'pointer' : 'not-allowed'};" data-action="finish-script">${escapeHtml(hasNext ? (state.lang === 'nl' ? 'Door naar het volgende script →' : 'Move on to next script →') : t('Done'))}</button>
-        <span class="cp-hint">${escapeHtml(!c.movedRella ? t('Move the post in Rella first.') : (hasNext ? (state.lang === 'nl' ? `Volgende: ${ses.topics[ses.idx + 1]}` : `Up next: ${ses.topics[ses.idx + 1]}`) : t('Ticked off in your script list.')))}</span>
+        <button type="button" style="background:var(--text);color:#fff;border:1.5px solid var(--text);" data-action="finish-script">${escapeHtml(hasNext ? (state.lang === 'nl' ? 'Door naar het volgende script →' : 'Move on to next script →') : t('Done'))}</button>
+        <span class="cp-hint">${escapeHtml(hasNext ? (state.lang === 'nl' ? `Volgende: ${ses.topics[ses.idx + 1]}` : `Up next: ${ses.topics[ses.idx + 1]}`) : t('Ticked off in your script list.'))}</span>
       </div>
     </div>`;
 }
@@ -1158,7 +872,7 @@ function celebrate(label, big) {
 // replace would steal its focus and cursor position mid-keystroke.
 function tickDumpTimer() {
   const ses = state.session;
-  if (!ses || ses.step !== 1 || ses.phase === 'done') return;
+  if (!ses || ses.phase === 'done') return;
   const c = ses.cur;
   const timerEl = document.getElementById('cp-session-timer');
   if (!timerEl) return;
@@ -1174,15 +888,7 @@ function tickDumpTimer() {
   const noteEl = document.getElementById('cp-session-timer-note');
   if (noteEl) noteEl.textContent = !c.dumpStart ? t('The timer starts when you begin typing.') : (c.dumpRang ? t('Time’s up. Keep going if there’s more — or move on.') : t('Keep writing. Don’t stop to edit.'));
 }
-function tickReadTimer() {
-  const ses = state.session;
-  if (!ses || ses.step !== 4 || ses.phase === 'done' || !ses.cur.readStart) return;
-  const timerEl = document.getElementById('cp-session-timer');
-  if (!timerEl) return;
-  timerEl.textContent = fmtClock((ses.cur.readAcc + (Date.now() - ses.cur.readStart)) / 1000);
-}
 setInterval(() => {
   if (state.page !== 'session' || !state.session) return;
   tickDumpTimer();
-  tickReadTimer();
 }, 250);
