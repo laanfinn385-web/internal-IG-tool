@@ -1829,6 +1829,10 @@
             <select id="cp-script-format"></select>
           </label>
         </div>
+        <label class="cp-dark-field" style="margin-top:12px;">
+          <span>Notes for them (optional)</span>
+          <textarea id="cp-script-notes" rows="2" placeholder="Anything that'll help their brain dump — angle, a story to include, what to avoid…"></textarea>
+        </label>
         <div class="cp-dark-foot">
           <span id="cp-script-format-desc"></span>
           <button type="button" class="cp-btn-primary" id="cp-script-add-btn">Add to list</button>
@@ -1844,6 +1848,22 @@
         <div id="cp-scripts-pipeline-list"></div>
       </section>
     </section>
+
+    <div id="cp-script-viewer-modal" class="modal-overlay hidden">
+      <div class="modal">
+        <h3 id="cp-script-viewer-topic"></h3>
+        <p class="muted" id="cp-script-viewer-hook" style="margin-top:-8px;"></p>
+        <div id="cp-script-viewer-notes-wrap">
+          <label class="muted" style="font-size:0.82rem;font-weight:500;">Your notes</label>
+          <p id="cp-script-viewer-notes" style="white-space:pre-wrap;margin:4px 0 0;"></p>
+        </div>
+        <label class="muted" style="font-size:0.82rem;font-weight:500;">Their brain dump</label>
+        <p id="cp-script-viewer-dump" style="white-space:pre-wrap;max-height:50vh;overflow-y:auto;margin:4px 0 0;"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" id="cp-script-viewer-close-btn">Close</button>
+        </div>
+      </div>
+    </div>
 
     <!-- FOLLOW-UP SESSION -->
     <section id="view-followup" class="view hidden">

@@ -286,13 +286,6 @@ button { font-family: inherit; color: inherit; }
 .cp-session-chip { font-size: 0.82rem; font-weight: 500; padding: 5px 12px; border-radius: var(--r-pill); background: #fff; }
 .cp-session-actions { display: flex; align-items: center; gap: 8px; }
 
-.cp-stepper { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: var(--r-pill); padding: 10px 20px 10px 10px; flex-wrap: wrap; }
-.cp-step { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
-.cp-step-btn { flex: none; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 0; font-family: inherit; }
-.cp-step-circle { flex: none; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.82rem; font-weight: 700; transition: background 240ms cubic-bezier(0.4, 0, 0.2, 1); }
-.cp-step-label { font-size: 0.82rem; white-space: nowrap; }
-.cp-step-line { flex: 1; min-width: 16px; height: 1.5px; background: var(--border); }
-
 .cp-session-dark-card { background: var(--text); color: var(--bg); border-radius: var(--r-xl); padding: 24px 22px; display: flex; flex-direction: column; gap: 10px; }
 .cp-session-dark-card .eyebrow { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: #BDB6AE; }
 .cp-session-dark-card .topic { font-size: 1.75rem; line-height: 1.1; letter-spacing: -0.02em; font-weight: 500; }
@@ -305,29 +298,6 @@ button { font-family: inherit; color: inherit; }
 .cp-session-textarea { min-height: 260px; border: 1px solid rgba(20, 20, 19, 0.12); background: var(--card-bg-alt); border-radius: var(--r-md); padding: 20px 24px; font-size: 1.05rem; line-height: 1.6; font-family: inherit; resize: vertical; outline: none; width: 100%; }
 .cp-session-dump-preview { margin: 0; max-height: 200px; overflow: auto; font-size: 1rem; line-height: 1.6; color: #262627; white-space: pre-wrap; }
 
-.cp-trim-legend { background: var(--card-bg-alt); border-radius: var(--r-xl); padding: 22px; display: flex; flex-direction: column; gap: 20px; }
-.cp-trim-legend-item { display: flex; flex-direction: column; gap: 8px; }
-.cp-trim-legend-tag { align-self: flex-start; font-size: 0.88rem; font-weight: 700; padding: 4px 14px; border-radius: var(--r-pill); }
-.cp-trim-legend-text { font-size: 0.92rem; line-height: 1.45; color: #262627; }
-.cp-brush-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.cp-brush-btn { border: 1.5px solid transparent; border-radius: var(--r-pill); padding: 7px 16px; font-size: 0.88rem; font-weight: 500; cursor: pointer; font-family: inherit; }
-.cp-brush-btn.active { border-color: var(--text); }
-.cp-trim-line { display: flex; align-items: flex-start; gap: 14px; min-height: 12px; }
-.cp-trim-handle { flex: none; width: 36px; height: 32px; border-radius: var(--r-pill); border: 1.5px solid var(--border); background: #fff; color: var(--muted); font-size: 0.82rem; font-weight: 700; cursor: pointer; font-family: inherit; }
-.cp-trim-handle:hover { border-color: var(--text); }
-.cp-trim-words { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; }
-.cp-trim-word { border: 0; border-radius: var(--r-pill); padding: 5px 10px; font-size: 1.05rem; line-height: 1.3; cursor: pointer; font-family: inherit; background: var(--bg); color: var(--text); }
-.cp-trim-word:hover { box-shadow: inset 0 0 0 1.5px var(--text); }
-.cp-trim-note { display: flex; align-items: center; gap: 10px; background: #F4D5CD; color: #9A3A0A; border-radius: var(--r-sm); padding: 12px 16px; font-size: 0.88rem; line-height: 1.4; }
-
-.cp-final-script { background: #fff; border-radius: var(--r-xl); padding: 24px 22px; display: flex; flex-direction: column; gap: 14px; }
-.cp-final-line { margin: 0; font-size: 1.1rem; line-height: 1.55; min-height: 10px; display: flex; flex-wrap: wrap; column-gap: 6px; }
-.cp-final-word { border-radius: 6px; padding: 0 3px; margin: 0 -3px; }
-.cp-handoff-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
-.cp-handoff-card { border-radius: var(--r-xl); padding: 22px; display: flex; flex-direction: column; gap: 16px; }
-.cp-handoff-step { display: flex; gap: 12px; align-items: flex-start; }
-.cp-handoff-step-num { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--text); color: var(--bg); font-size: 0.75rem; font-weight: 700; display: flex; align-items: center; justify-content: center; }
-.cp-handoff-step-text { font-size: 0.92rem; line-height: 1.45; color: #262627; }
 .cp-session-footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding-top: 4px; }
 
 .cp-done-screen { position: relative; overflow: hidden; background: var(--card-bg-alt); border-radius: var(--r-xl); padding: 48px 22px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 22px; }
@@ -387,12 +357,10 @@ button { font-family: inherit; color: inherit; }
 
   .cp-scripting-banner { padding: 16px 18px; }
   .cp-scripting-banner .desc { display: none; }
-  .cp-stepper .cp-step-label { display: none; }
   .cp-session-dark-card .topic { font-size: 1.5rem; }
   .cp-scripting-hero-title { font-size: 1.75rem; }
   .cp-scripting-hero-curve { display: none; }
   .cp-session-textarea { min-height: 200px; padding: 16px 18px; }
-  .cp-trim-legend, .cp-handoff-card { padding: 16px; }
   .cp-done-screen { padding: 36px 18px; }
   .cp-done-check { width: 72px; height: 72px; }
 }

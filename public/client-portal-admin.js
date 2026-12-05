@@ -466,6 +466,7 @@ function renderCpScripts() {
       <div class="cp-script-main">
         <input class="cp-script-inline-input cp-script-topic-input cp-script-topic-edit" value="${escapeHtml(s.topic)}">
         <div class="cp-script-hook-row"><span class="lbl">Hook:</span><input class="cp-script-inline-input cp-script-hook-input cp-script-hook-edit" value="${escapeHtml(s.hook)}"></div>
+        <div class="cp-script-hook-row"><span class="lbl">Notes:</span><input class="cp-script-inline-input cp-script-hook-input cp-script-notes-edit" value="${escapeHtml(s.notes || '')}" placeholder="Nothing yet"></div>
       </div>
       <select class="cp-script-format-select cp-script-format-edit">
         ${cpState.formats.map(f => `<option value="${f.id}" ${f.id === s.formatId ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}
@@ -491,11 +492,25 @@ function renderCpScripts() {
       <span class="cp-script-status-pill" style="background:${c.bg};color:${c.fg};">${escapeHtml(CP_SCRIPT_STATUS_LABEL[s.status])}</span>
       <span class="cp-script-date">${date ? new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}</span>
       <div class="cp-script-actions">
+        <button type="button" class="cp-text-btn cp-script-view-btn" title="Read brain dump">View</button>
         <button type="button" class="cp-icon-btn cp-script-remove" title="Delete">×</button>
       </div>
     </div>`;
   }).join('') || '<p class="cp-hint">Nothing here yet.</p>';
 }
+
+function openCpScriptViewer(id) {
+  const s = cpState.scripts.find(x => x.id === id);
+  if (!s) return;
+  $('#cp-script-viewer-topic').textContent = s.topic;
+  $('#cp-script-viewer-hook').textContent = s.hook ? `Hook: “${s.hook}”` : '';
+  $('#cp-script-viewer-hook').classList.toggle('hidden', !s.hook);
+  $('#cp-script-viewer-notes').textContent = s.notes || '';
+  $('#cp-script-viewer-notes-wrap').classList.toggle('hidden', !s.notes);
+  $('#cp-script-viewer-dump').textContent = s.scriptText || 'Nothing written yet.';
+  $('#cp-script-viewer-modal').classList.remove('hidden');
+}
+$('#cp-script-viewer-close-btn').addEventListener('click', () => $('#cp-script-viewer-modal').classList.add('hidden'));
 
 function updateCpFormatDesc() {
   const f = cpState.formats.find(x => x.id === $('#cp-script-format').value) || cpState.formats[0];
@@ -507,11 +522,13 @@ $('#cp-script-add-btn').addEventListener('click', async () => {
   const topic = $('#cp-script-topic').value.trim();
   if (!topic) return;
   const hook = $('#cp-script-hook').value.trim();
+  const notes = $('#cp-script-notes').value.trim();
   const formatId = $('#cp-script-format').value;
   try {
-    await fetchJson('/api/client/scripts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic, hook, formatId }) });
+    await fetchJson('/api/client/scripts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic, hook, notes, formatId }) });
     $('#cp-script-topic').value = '';
     $('#cp-script-hook').value = '';
+    $('#cp-script-notes').value = '';
     cpState.scripts = (await fetchJson('/api/client/scripts')).scripts;
     renderCpScripts();
   } catch (err) { alert(`Could not add topic: ${err.message}`); }
@@ -544,6 +561,7 @@ $('#cp-scripts-queue-list').addEventListener('change', async (e) => {
   const id = row.dataset.id;
   const field = e.target.classList.contains('cp-script-topic-edit') ? 'topic'
     : e.target.classList.contains('cp-script-hook-edit') ? 'hook'
+    : e.target.classList.contains('cp-script-notes-edit') ? 'notes'
     : e.target.classList.contains('cp-script-format-edit') ? 'formatId' : null;
   if (!field) return;
   const value = e.target.value;
@@ -559,10 +577,12 @@ $('#cp-scripts-queue-list').addEventListener('change', async (e) => {
 // posted script's status, there's no reason to keep one lying around
 // here once it's served its purpose.
 $('#cp-scripts-pipeline-list').addEventListener('click', async (e) => {
+  const row = e.target.closest('.cp-script-row');
+  if (!row) return;
+  const id = row.dataset.id;
+  if (e.target.closest('.cp-script-view-btn')) { openCpScriptViewer(id); return; }
   const removeBtn = e.target.closest('.cp-script-remove');
   if (!removeBtn) return;
-  const row = e.target.closest('.cp-script-row');
-  const id = row.dataset.id;
   const s = cpState.scripts.find(x => x.id === id);
   if (!confirm(`Delete "${s ? s.topic : 'this script'}"? This can't be undone.`)) return;
   try {
