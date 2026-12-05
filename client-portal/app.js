@@ -514,8 +514,8 @@ function renderScripting() {
     `<span style="background:${s.status !== 'queued' ? '#B9A3CC' : (pick.includes(s.id) ? '#F3F0EE' : '#3A3938')};"></span>`
   ).join('');
   $('#cp-scripting-progress-text').textContent = state.lang === 'nl'
-    ? `${done.length} van ${all.length} gescript${left ? ` · nog ongeveer ${left * 10} minuten` : ''}`
-    : `${done.length} of ${all.length} scripted${left ? ` · about ${left * 10} minutes left` : ''}`;
+    ? `${done.length} van ${all.length} gescript`
+    : `${done.length} of ${all.length} scripted`;
 
   $('#cp-scripting-start-wrap').classList.toggle('hidden', left === 0);
   if (left > 0) {
@@ -525,9 +525,9 @@ function renderScripting() {
         ? (state.lang === 'nl' ? 'Dit script schrijven' : 'Script this one')
         : (state.lang === 'nl' ? 'Volgend script starten' : 'Start next script');
     $('#cp-scripting-start-note').textContent = nSel > 1
-      ? (state.lang === 'nl' ? `Achter elkaar, in volgorde van de lijst. Ongeveer ${nSel * 10} minuten.` : `Back to back, in list order. About ${nSel * 10} minutes.`)
+      ? (state.lang === 'nl' ? 'Achter elkaar, in volgorde van de lijst.' : 'Back to back, in list order.')
       : nSel === 1
-        ? t('About 10 minutes.')
+        ? ''
         : t('Want to do several in one go? Tick them below.');
   }
 
