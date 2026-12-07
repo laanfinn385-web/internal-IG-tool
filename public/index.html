@@ -1618,9 +1618,9 @@
         <div class="cp-home-header-main">
           <div class="cp-eyebrow"><span class="cp-dot"></span><span id="cp-home-date"></span></div>
           <h1 class="cp-greeting" id="cp-greeting">Good morning.</h1>
-          <input class="cp-status-line" id="cp-status-line" title="Edit this line" placeholder="A line the client sees on their Home screen">
+          <input class="cp-status-line" id="cp-status-line" data-i18n-title="Edit this line" title="Edit this line" data-i18n-placeholder="A line the client sees on their Home screen" placeholder="A line the client sees on their Home screen">
         </div>
-        <button type="button" class="cp-health-btn" id="cp-health-btn" title="Click to change">
+        <button type="button" class="cp-health-btn" id="cp-health-btn" data-i18n-title="Click to change" title="Click to change">
           <span class="cp-health-dot" id="cp-health-dot"></span>
           <span id="cp-health-label">On track</span>
         </button>
@@ -1630,49 +1630,49 @@
         <section class="cp-card cp-card-white cp-milestones-card">
           <div class="cp-card-head">
             <div>
-              <div class="cp-eyebrow"><span class="cp-dot"></span>Milestones</div>
+              <div class="cp-eyebrow"><span class="cp-dot"></span><span data-i18n="Milestones">Milestones</span></div>
               <h2 class="cp-h2" id="cp-milestones-title">0 of 0 done this month</h2>
             </div>
           </div>
           <div class="cp-ms-bar" id="cp-ms-bar"></div>
           <div id="cp-milestones-list"></div>
           <div class="cp-row-between">
-            <button type="button" class="cp-btn-outline" id="cp-add-milestone-btn">+ Add milestone</button>
-            <span class="cp-hint">Click a circle to switch between done, in progress and up next.</span>
+            <button type="button" class="cp-btn-outline" id="cp-add-milestone-btn" data-i18n="+ Add milestone">+ Add milestone</button>
+            <span class="cp-hint" data-i18n="Click a circle to switch between done, in progress and up next.">Click a circle to switch between done, in progress and up next.</span>
           </div>
         </section>
 
         <section class="cp-card cp-card-alt cp-mini-outreach-card">
           <div class="cp-card-head">
             <div>
-              <div class="cp-eyebrow"><span class="cp-dot"></span>Outreach</div>
-              <h2 class="cp-h2">How it's going</h2>
+              <div class="cp-eyebrow"><span class="cp-dot"></span><span data-i18n="Outreach">Outreach</span></div>
+              <h2 class="cp-h2" data-i18n="How it’s going">How it's going</h2>
             </div>
             <div class="range-tabs" id="cp-home-period-tabs">
-              <button type="button" class="range-tab active" data-period="week">Week</button>
-              <button type="button" class="range-tab" data-period="month">Month</button>
-              <button type="button" class="range-tab" data-period="all">All time</button>
+              <button type="button" class="range-tab active" data-period="week" data-i18n="Week">Week</button>
+              <button type="button" class="range-tab" data-period="month" data-i18n="Month">Month</button>
+              <button type="button" class="range-tab" data-period="all" data-i18n="All time">All time</button>
             </div>
           </div>
           <div id="cp-mini-stats" class="cp-mini-stats"></div>
-          <button type="button" class="cp-btn-outline cp-align-start" id="cp-see-outreach-btn">See full statistics →</button>
+          <button type="button" class="cp-btn-outline cp-align-start" id="cp-see-outreach-btn" data-i18n="See full statistics →">See full statistics →</button>
         </section>
       </div>
 
       <section class="cp-card cp-card-alt">
-        <div class="cp-eyebrow"><span class="cp-dot"></span>Portal links · only you see this</div>
+        <div class="cp-eyebrow"><span class="cp-dot"></span><span data-i18n="Portal links · only you see this">Portal links · only you see this</span></div>
         <div class="cp-links-grid">
           <label class="cp-link-field">
-            <span>Rella link</span>
-            <input id="cp-link-rella" placeholder="https://…">
+            <span data-i18n="Rella link">Rella link</span>
+            <input id="cp-link-rella" data-i18n-placeholder="https://…" placeholder="https://…">
           </label>
           <label class="cp-link-field">
-            <span>Landing page</span>
+            <span data-i18n="Landing page">Landing page</span>
             <input id="cp-link-landing" placeholder="coachname.nl">
           </label>
           <label class="cp-link-field">
-            <span>Google Drive folder</span>
-            <input id="cp-link-drive" placeholder="https://drive.google.com/…">
+            <span data-i18n="Google Drive folder">Google Drive folder</span>
+            <input id="cp-link-drive" data-i18n-placeholder="https://drive.google.com/…" placeholder="https://drive.google.com/…">
           </label>
         </div>
       </section>
@@ -1681,9 +1681,9 @@
     <!-- CLIENT PORTAL ADMIN — SCRIPTING (session-starting hub) -->
     <section id="view-cp-scripting" class="view hidden">
       <header style="display:flex;flex-direction:column;gap:14px;margin-bottom:24px;">
-        <div class="cp-eyebrow"><span class="cp-dot"></span>Scripting</div>
-        <h1 class="cp-h1">Every good video starts here.</h1>
-        <p class="cp-lead">We walk you through it step by step — from idea to a script that's ready to film.</p>
+        <div class="cp-eyebrow"><span class="cp-dot"></span><span data-i18n="Scripting">Scripting</span></div>
+        <h1 class="cp-h1" data-i18n="Every good video starts here.">Every good video starts here.</h1>
+        <p class="cp-lead" data-i18n="We walk you through it step by step — from idea to a script that's ready to film.">We walk you through it step by step — from idea to a script that's ready to film.</p>
       </header>
 
       <div class="cp-scripting-hero-row">
@@ -1700,12 +1700,12 @@
         </button>
         <div class="cp-scripting-side-card">
           <div class="cp-row-between">
-            <span style="font-size:1.05rem;font-weight:500;">Make it a bulk session</span>
+            <span style="font-size:1.05rem;font-weight:500;" data-i18n="Make it a bulk session">Make it a bulk session</span>
             <button type="button" class="cp-toggle-switch" id="cp-bulk-toggle" aria-pressed="false"><span class="cp-toggle-knob"></span></button>
           </div>
-          <p class="cp-hint" style="color:#BDB6AE;">Write several scripts back to back instead of just one.</p>
+          <p class="cp-hint" style="color:#BDB6AE;" data-i18n="Write several scripts back to back instead of just one.">Write several scripts back to back instead of just one.</p>
           <div class="cp-bulk-count-box hidden" id="cp-bulk-count-box">
-            <span style="font-size:0.95rem;font-weight:500;">How many scripts?</span>
+            <span style="font-size:0.95rem;font-weight:500;" data-i18n="How many scripts?">How many scripts?</span>
             <div style="display:flex;align-items:center;gap:10px;">
               <button type="button" class="cp-round-btn" id="cp-bulk-dec">−</button>
               <input type="number" min="2" max="12" id="cp-bulk-count" class="cp-bulk-count-input">
@@ -1716,16 +1716,16 @@
       </div>
 
       <a href="#" target="_blank" rel="noopener" class="cp-rella-pill hidden" id="cp-scripting-rella-link">
-        <span class="title">Open Rella</span>
-        <span class="desc">See where every script stands — from first draft to posted.</span>
+        <span class="title" data-i18n="Open Rella">Open Rella</span>
+        <span class="desc" data-i18n="See where every script stands — from first draft to posted.">See where every script stands — from first draft to posted.</span>
         <span class="arrow">↗</span>
       </a>
 
       <section class="cp-card cp-card-white">
-        <div class="cp-eyebrow"><span class="cp-dot"></span>Your scripts</div>
-        <h2 class="cp-h2" style="margin-bottom:8px;">Recently written</h2>
+        <div class="cp-eyebrow"><span class="cp-dot"></span><span data-i18n="Your scripts">Your scripts</span></div>
+        <h2 class="cp-h2" style="margin-bottom:8px;" data-i18n="Recently written">Recently written</h2>
         <div id="cp-scripting-recent-list"></div>
-        <p class="cp-hint hidden" id="cp-scripting-recent-empty">Nothing here yet.</p>
+        <p class="cp-hint hidden" id="cp-scripting-recent-empty" data-i18n="Nothing here yet.">Nothing here yet.</p>
       </section>
     </section>
 
@@ -1733,28 +1733,28 @@
     <section id="view-cp-outreach" class="view hidden">
       <header style="display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap;margin-bottom:24px;">
         <div style="display:flex;flex-direction:column;gap:14px;">
-          <div class="cp-eyebrow"><span class="cp-dot"></span>Outreach</div>
-          <h1 class="cp-h1">How your outreach is going.</h1>
-          <p class="cp-lead">Every day we message people who match your ideal client. Here's what came of it.</p>
+          <div class="cp-eyebrow"><span class="cp-dot"></span><span data-i18n="Outreach">Outreach</span></div>
+          <h1 class="cp-h1" data-i18n="How your outreach is going.">How your outreach is going.</h1>
+          <p class="cp-lead" data-i18n="Every day we message people who match your ideal client. Here's what came of it.">Every day we message people who match your ideal client. Here's what came of it.</p>
         </div>
         <div class="range-tabs" id="cp-outreach-period-tabs">
-          <button type="button" class="range-tab active" data-period="week">Week</button>
-          <button type="button" class="range-tab" data-period="month">Month</button>
-          <button type="button" class="range-tab" data-period="all">All time</button>
+          <button type="button" class="range-tab active" data-period="week" data-i18n="Week">Week</button>
+          <button type="button" class="range-tab" data-period="month" data-i18n="Month">Month</button>
+          <button type="button" class="range-tab" data-period="all" data-i18n="All time">All time</button>
         </div>
       </header>
 
       <div class="cp-outreach-core-row">
         <div class="cp-outreach-core-video">
           <span class="cp-play-circle">▶</span>
-          <span class="cp-h3">How your outreach works</span>
-          <span class="cp-hint">Walkthrough video — coming soon</span>
+          <span class="cp-h3" data-i18n="How your outreach works">How your outreach works</span>
+          <span class="cp-hint" data-i18n="Walkthrough video — coming soon">Walkthrough video — coming soon</span>
         </div>
         <div id="cp-outreach-core" class="cp-outreach-core-col"></div>
       </div>
 
       <section class="cp-card cp-card-white">
-        <div class="cp-eyebrow"><span class="cp-dot"></span>From message to call</div>
+        <div class="cp-eyebrow"><span class="cp-dot"></span><span data-i18n="From message to call">From message to call</span></div>
         <h2 class="cp-h2" id="cp-funnel-title"></h2>
         <div id="cp-funnel" class="cp-funnel-row"></div>
       </section>
@@ -1762,31 +1762,31 @@
       <section class="cp-card cp-card-white">
         <div class="cp-card-head">
           <div>
-            <div class="cp-eyebrow"><span class="cp-dot"></span>Who we reached out to</div>
+            <div class="cp-eyebrow"><span class="cp-dot"></span><span data-i18n="Who we reached out to">Who we reached out to</span></div>
             <h2 class="cp-h2" id="cp-people-title"></h2>
           </div>
           <div class="cp-people-controls">
-            <input type="text" id="cp-people-search" class="cp-search" placeholder="Search handles">
+            <input type="text" id="cp-people-search" class="cp-search" data-i18n-placeholder="Search handles" placeholder="Search handles">
             <div class="range-tabs" id="cp-people-filter-tabs">
-              <button type="button" class="range-tab active" data-filter="all">Everyone</button>
-              <button type="button" class="range-tab" data-filter="sent">Messaged</button>
-              <button type="button" class="range-tab" data-filter="convo">In conversation</button>
-              <button type="button" class="range-tab" data-filter="call">Call booked</button>
+              <button type="button" class="range-tab active" data-filter="all" data-i18n="Everyone">Everyone</button>
+              <button type="button" class="range-tab" data-filter="sent" data-i18n="Messaged">Messaged</button>
+              <button type="button" class="range-tab" data-filter="convo" data-i18n="In conversation">In conversation</button>
+              <button type="button" class="range-tab" data-filter="call" data-i18n="Call booked">Call booked</button>
             </div>
           </div>
         </div>
         <div id="cp-people-grid" class="cp-people-grid"></div>
-        <p class="cp-hint hidden" id="cp-people-empty">No handles match that.</p>
-        <button type="button" class="cp-btn-outline" id="cp-people-more-btn" style="align-self:center;">Show more</button>
+        <p class="cp-hint hidden" id="cp-people-empty" data-i18n="No handles match that.">No handles match that.</p>
+        <button type="button" class="cp-btn-outline" id="cp-people-more-btn" style="align-self:center;" data-i18n="Show more">Show more</button>
       </section>
 
       <section class="cp-card cp-card-dark">
         <div class="cp-row-between" style="align-items:flex-end;">
           <div>
-            <div class="cp-eyebrow" style="color:#B9A3CC;"><span class="cp-dot" style="background:#B9A3CC;"></span>Total leads</div>
+            <div class="cp-eyebrow" style="color:#B9A3CC;"><span class="cp-dot" style="background:#B9A3CC;"></span><span data-i18n="Total leads">Total leads</span></div>
             <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;">
-              <input type="number" id="cp-total-leads-input" class="cp-total-leads-input" title="Edit total leads">
-              <span style="font-size:18px;color:#BDB6AE;">people on your list</span>
+              <input type="number" id="cp-total-leads-input" class="cp-total-leads-input" data-i18n-title="Edit total leads" title="Edit total leads">
+              <span style="font-size:18px;color:#BDB6AE;" data-i18n="people on your list">people on your list</span>
             </div>
           </div>
           <span class="cp-hint" style="color:#BDB6AE;max-width:320px;" id="cp-pace-note"></span>
@@ -1796,13 +1796,13 @@
           <div class="cp-progress-rest" id="cp-progress-rest"></div>
         </div>
         <div class="cp-progress-legend">
-          <span><span class="cp-legend-dot" style="background:#8A5BB0;"></span>Reached out</span>
-          <span><span class="cp-legend-dot" style="background:#555451;"></span>Still to come</span>
+          <span><span class="cp-legend-dot" style="background:#8A5BB0;"></span><span data-i18n="Reached out">Reached out</span></span>
+          <span><span class="cp-legend-dot" style="background:#555451;"></span><span data-i18n="Still to come">Still to come</span></span>
         </div>
         <div class="cp-proj-card">
           <span id="cp-proj-title" style="font-size:20px;line-height:1.3;letter-spacing:-0.3px;font-weight:500;"></span>
           <div id="cp-proj-row" class="cp-proj-row"></div>
-          <span class="cp-hint" style="color:#BDB6AE;">Based on your all-time conversion rates. The more we learn, the sharper this gets.</span>
+          <span class="cp-hint" style="color:#BDB6AE;" data-i18n="Based on your all-time conversion rates. The more we learn, the sharper this gets.">Based on your all-time conversion rates. The more we learn, the sharper this gets.</span>
         </div>
       </section>
     </section>
@@ -1814,37 +1814,37 @@
         <p class="cp-lead" id="cp-scripts-meta"></p>
       </header>
       <section class="cp-card cp-card-dark">
-        <span class="cp-h3" style="font-size:1.375rem;">Add a script</span>
+        <span class="cp-h3" style="font-size:1.375rem;" data-i18n="Add a script">Add a script</span>
         <div class="cp-add-script-grid">
           <label class="cp-dark-field">
-            <span>Topic</span>
-            <input type="text" id="cp-script-topic" placeholder="e.g. Why rest days make you stronger">
+            <span data-i18n="Topic">Topic</span>
+            <input type="text" id="cp-script-topic" data-i18n-placeholder="e.g. Why rest days make you stronger" placeholder="e.g. Why rest days make you stronger">
           </label>
           <label class="cp-dark-field">
-            <span>Hook</span>
-            <input type="text" id="cp-script-hook" placeholder="e.g. Skipping rest is why you're stuck.">
+            <span data-i18n="Hook">Hook</span>
+            <input type="text" id="cp-script-hook" data-i18n-placeholder="e.g. Skipping rest is why you're stuck." placeholder="e.g. Skipping rest is why you're stuck.">
           </label>
           <label class="cp-dark-field">
-            <span>Format</span>
+            <span data-i18n="Format">Format</span>
             <select id="cp-script-format"></select>
           </label>
         </div>
         <label class="cp-dark-field" style="margin-top:12px;">
-          <span>Notes for them (optional)</span>
-          <textarea id="cp-script-notes" rows="2" placeholder="Anything that'll help their brain dump — angle, a story to include, what to avoid…"></textarea>
+          <span data-i18n="Notes for them (optional)">Notes for them (optional)</span>
+          <textarea id="cp-script-notes" rows="2" data-i18n-placeholder="Anything that'll help their brain dump — angle, a story to include, what to avoid…" placeholder="Anything that'll help their brain dump — angle, a story to include, what to avoid…"></textarea>
         </label>
         <div class="cp-dark-foot">
           <span id="cp-script-format-desc"></span>
-          <button type="button" class="cp-btn-primary" id="cp-script-add-btn">Add to list</button>
+          <button type="button" class="cp-btn-primary" id="cp-script-add-btn" data-i18n="Add to list">Add to list</button>
         </div>
       </section>
       <section class="cp-card cp-card-white">
         <h3 class="cp-h3" id="cp-scripts-queue-title">To script</h3>
         <div id="cp-scripts-queue-list"></div>
-        <p class="cp-hint hidden" id="cp-scripts-queue-empty">Nothing to script yet. Add the first one above.</p>
+        <p class="cp-hint hidden" id="cp-scripts-queue-empty" data-i18n="Nothing to script yet. Add the first one above.">Nothing to script yet. Add the first one above.</p>
       </section>
       <section class="cp-card cp-card-alt">
-        <h3 class="cp-h3">In progress &amp; done</h3>
+        <h3 class="cp-h3" data-i18n="In progress &amp; done">In progress &amp; done</h3>
         <div id="cp-scripts-pipeline-list"></div>
       </section>
     </section>
@@ -1854,13 +1854,13 @@
         <h3 id="cp-script-viewer-topic"></h3>
         <p class="muted" id="cp-script-viewer-hook" style="margin-top:-8px;"></p>
         <div id="cp-script-viewer-notes-wrap">
-          <label class="muted" style="font-size:0.82rem;font-weight:500;">Your notes</label>
+          <label class="muted" style="font-size:0.82rem;font-weight:500;" data-i18n="Your notes">Your notes</label>
           <p id="cp-script-viewer-notes" style="white-space:pre-wrap;margin:4px 0 0;"></p>
         </div>
-        <label class="muted" style="font-size:0.82rem;font-weight:500;">Their brain dump</label>
+        <label class="muted" style="font-size:0.82rem;font-weight:500;" data-i18n="Their brain dump">Their brain dump</label>
         <p id="cp-script-viewer-dump" style="white-space:pre-wrap;max-height:50vh;overflow-y:auto;margin:4px 0 0;"></p>
         <div class="modal-actions">
-          <button type="button" class="btn-secondary" id="cp-script-viewer-close-btn">Close</button>
+          <button type="button" class="btn-secondary" id="cp-script-viewer-close-btn" data-i18n="Close">Close</button>
         </div>
       </div>
     </div>
