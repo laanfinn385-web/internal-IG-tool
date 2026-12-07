@@ -50,7 +50,8 @@ button { font-family: inherit; color: inherit; }
 .cp-sidebar.collapsed .cp-nav-btn { justify-content: center; }
 
 .cp-sidebar-user { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: var(--r-pill); padding: 5px 14px 5px 5px; box-shadow: var(--shadow); }
-.cp-sidebar-avatar { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--text); color: var(--bg); display: flex; align-items: center; justify-content: center; font-size: 0.82rem; font-weight: 700; }
+.cp-sidebar-avatar { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--text); color: var(--bg); display: flex; align-items: center; justify-content: center; font-size: 0.82rem; font-weight: 700; overflow: hidden; }
+.cp-sidebar-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .cp-sidebar-user-info { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
 .cp-sidebar-user-info .name { font-size: 0.95rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-sidebar-user-info .sub { font-size: 0.76rem; color: var(--muted); }
@@ -87,7 +88,8 @@ button { font-family: inherit; color: inherit; }
 .cp-mobile-brand-label { font-size: 1.0625rem; font-weight: 500; letter-spacing: -0.02em; }
 .cp-mobile-actions { display: flex; align-items: center; gap: 8px; }
 .cp-mobile-icon-btn { width: 40px; height: 40px; border-radius: 50%; border: 0; background: #fff; color: var(--text); display: flex; align-items: center; justify-content: center; box-shadow: var(--shadow); }
-.cp-mobile-avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--text); color: var(--bg); display: flex; align-items: center; justify-content: center; font-size: 0.85rem; font-weight: 700; }
+.cp-mobile-avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--text); color: var(--bg); display: flex; align-items: center; justify-content: center; font-size: 0.85rem; font-weight: 700; overflow: hidden; }
+.cp-mobile-avatar img { width: 100%; height: 100%; object-fit: cover; }
 
 .cp-mobile-tabbar {
   display: none;

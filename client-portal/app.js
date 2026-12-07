@@ -135,8 +135,14 @@ function setupSidebar() {
   const p = state.profile;
   const firstName = p.clientFirstName || p.name;
   const initial = (firstName[0] || '?').toUpperCase();
-  $('#cp-sidebar-initial').textContent = initial;
-  $('#cp-mobile-avatar').textContent = initial;
+  if (p.pictureUrl) {
+    const imgHtml = `<img src="${escapeHtml(p.pictureUrl)}" alt="">`;
+    $('#cp-sidebar-initial').innerHTML = imgHtml;
+    $('#cp-mobile-avatar').innerHTML = imgHtml;
+  } else {
+    $('#cp-sidebar-initial').textContent = initial;
+    $('#cp-mobile-avatar').textContent = initial;
+  }
   $('#cp-sidebar-name').textContent = firstName + (p.clientLastName ? ` ${p.clientLastName}` : '');
 
   if (p.clientRellaUrl) {
