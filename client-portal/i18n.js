@@ -9,6 +9,7 @@
 // (a reworded line, or a label that file never covered) are translated
 // directly here instead.
 const I18N_NL = {
+  'Client Portal': 'Klantenportaal',
   'Good morning': 'Goedemorgen', 'Good afternoon': 'Goedemiddag', 'Good evening': 'Goedenavond',
   "Everything is on track. Here's what we've been working on.": 'Alles loopt volgens plan. Hier is waar we aan hebben gewerkt.',
 

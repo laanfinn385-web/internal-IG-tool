@@ -100,6 +100,7 @@ async function init() {
   }
   state.lang = state.profile.clientPortalLanguage === 'nl' ? 'nl' : 'en';
   document.documentElement.lang = state.lang;
+  document.title = t('Client Portal');
   applyStaticI18n();
   $('#cp-app').classList.remove('hidden');
   setupSidebar();
