@@ -1376,6 +1376,57 @@ async function loadReplyAttributedSends(workspaceId, platform) {
   });
 }
 
+// Attributes each reply-producing lead_events row dated in [currentStart,
+// currentEnd] to the opener or the latest follow-up step sent at-or-before
+// it (best-guess chronological attribution — the tool doesn't store which
+// literal message a reply answered, same caveat the Opener A/B and
+// Audience tabs already state), and measures how long each took to arrive.
+// Real to the minute for opener-attributed replies (outreaches.created_at);
+// midnight-anchored for follow-up-attributed ones, since follow-up sends
+// only ever recorded a date, never a time. Shared by the Audience tab
+// (which also needs the per-step breakdown + sentiment) and Overview's
+// "avg days to reply"/"first message vs follow-up" stat tiles — both read
+// reply EVENTS dated in the period (same definition the funnel's own
+// replyRate already uses), not a send cohort, so there's no risk of the
+// >100%-rate cohort mismatch the Audience tab's own "which message" card
+// had to work around by going lifetime-scoped instead.
+async function loadReplyAttributionForPeriod(workspaceId, platform, currentStart, currentEnd) {
+  const platformLeadClause = platform === 'all' ? sql`` : sql`AND l.platform = ${platform}`;
+  const rows = await sql`
+    SELECT e.event, e.date AS reply_date, e.created_at AS reply_created_at,
+      (SELECT fs.step FROM followup_sends fs WHERE fs.lead_id = e.lead_id AND fs.date <= e.date ORDER BY fs.step DESC LIMIT 1) AS attributed_step,
+      (SELECT fs.date FROM followup_sends fs WHERE fs.lead_id = e.lead_id AND fs.date <= e.date ORDER BY fs.step DESC LIMIT 1) AS followup_send_date,
+      (SELECT min(o.created_at) FROM outreaches o WHERE o.workspace_id = l.workspace_id AND o.status = 'sent' AND o.platform = l.platform
+        AND ((o.username <> '' AND lower(o.username) = lower(l.username)) OR (o.username = '' AND o.profile_url <> '' AND lower(o.profile_url) = lower(l.profile_url)))
+      ) AS opener_created_at
+    FROM lead_events e
+    JOIN leads l ON l.id = e.lead_id
+    WHERE e.workspace_id = ${workspaceId} AND e.event IN ('positive_reply', 'dead', 'reply')
+      AND e.date >= ${currentStart} AND e.date <= ${currentEnd}
+      ${platformLeadClause}
+  `;
+  const messageBuckets = { opener: 0, 1: 0, 2: 0, 3: 0 };
+  let repliesFromFollowups = 0;
+  const latencyHours = [];
+  rows.forEach(r => {
+    const step = r.attributed_step !== null ? Math.min(3, Number(r.attributed_step)) : null;
+    if (step === null) {
+      messageBuckets.opener++;
+    } else {
+      messageBuckets[step]++;
+      repliesFromFollowups++;
+    }
+    const sendTime = step === null
+      ? (r.opener_created_at ? new Date(r.opener_created_at) : null)
+      : new Date(r.followup_send_date + 'T00:00:00');
+    if (sendTime && r.reply_created_at) {
+      const hours = (new Date(r.reply_created_at) - sendTime) / 3600000;
+      if (hours >= 0) latencyHours.push(hours);
+    }
+  });
+  return { totalReplies: rows.length, messageBuckets, repliesFromFollowups, latencyHours };
+}
+
 function rateOf(num, denom) {
   return denom > 0 ? Math.round((num / denom) * 1000) / 10 : null;
 }
@@ -1631,11 +1682,13 @@ async function computeAnalytics(workspaceId, range, platform) {
       [{ count: appointmentsCount }], [{ count: connectionsSentCount }], [{ count: connectionsAcceptedCount }]
     ],
     prevCounts,
-    attributedSends
+    attributedSends,
+    replyAttribution
   ] = await Promise.all([
     Promise.all(eventCountQueries(currentStart, currentEnd)),
     prevStart ? Promise.all(eventCountQueries(prevStart, prevEnd)) : null,
-    loadReplyAttributedSends(workspaceId, platform)
+    loadReplyAttributedSends(workspaceId, platform),
+    loadReplyAttributionForPeriod(workspaceId, platform, currentStart, currentEnd)
   ]);
 
   const positiveReplies = Number(positiveReplyCount);
@@ -1713,6 +1766,19 @@ async function computeAnalytics(workspaceId, range, platform) {
   // the public shape the frontend's hero chart already expects.
   const cleanSeries = series.map(({ label, count }) => ({ label, count }));
 
+  // Avg days to reply + first message vs. follow-up split — reuses the
+  // same reply-event attribution loadReplyAttributionForPeriod built for
+  // the Audience tab, just scoped to this computeAnalytics call's own
+  // period (event-date based, matching this function's own replies/
+  // positiveReplies definition above — not a send cohort, so no risk of
+  // the cohort-mismatch issue the Audience tab's own "which message" card
+  // had to sidestep by going lifetime-scoped).
+  const avgDaysToRespond = replyAttribution.latencyHours.length > 0
+    ? Math.round((replyAttribution.latencyHours.reduce((a, b) => a + b, 0) / replyAttribution.latencyHours.length / 24) * 10) / 10
+    : null;
+  const repliesFromOpenerPct = rate(replyAttribution.messageBuckets.opener, replyAttribution.totalReplies);
+  const repliesFromFollowupPct = rate(replyAttribution.repliesFromFollowups, replyAttribution.totalReplies);
+
   return {
     range, total, prevTotal, pctChange, series: cleanSeries, funnel,
     avgSendsPerDay,
@@ -1720,6 +1786,9 @@ async function computeAnalytics(workspaceId, range, platform) {
     bestWeekday: bestWeekdayBucket,
     replyRateSeries,
     replyRateByWeekday,
+    avgDaysToRespond,
+    repliesFromOpenerPct,
+    repliesFromFollowupPct,
     deltas: {
       replyRate: deltaPts(funnel.replyRate, prevReplyRate),
       prr: deltaPts(funnel.prr, prevPrr),
@@ -2186,40 +2255,7 @@ app.get('/api/analytics/audience', asyncRoute(async (req, res) => {
   const windowSends = attributedSends.filter(a => a.date >= currentStart && a.date <= currentEnd);
   const totalSends = windowSends.length;
 
-  const attributionRows = await sql`
-    SELECT e.event, e.date AS reply_date, e.created_at AS reply_created_at,
-      (SELECT fs.step FROM followup_sends fs WHERE fs.lead_id = e.lead_id AND fs.date <= e.date ORDER BY fs.step DESC LIMIT 1) AS attributed_step,
-      (SELECT fs.date FROM followup_sends fs WHERE fs.lead_id = e.lead_id AND fs.date <= e.date ORDER BY fs.step DESC LIMIT 1) AS followup_send_date,
-      (SELECT min(o.created_at) FROM outreaches o WHERE o.workspace_id = l.workspace_id AND o.status = 'sent' AND o.platform = l.platform
-        AND ((o.username <> '' AND lower(o.username) = lower(l.username)) OR (o.username = '' AND o.profile_url <> '' AND lower(o.profile_url) = lower(l.profile_url)))
-      ) AS opener_created_at
-    FROM lead_events e
-    JOIN leads l ON l.id = e.lead_id
-    WHERE e.workspace_id = ${workspaceId} AND e.event IN ('positive_reply', 'dead', 'reply')
-      AND e.date >= ${currentStart} AND e.date <= ${currentEnd}
-      ${platformLeadClause}
-  `;
-  const totalReplies = attributionRows.length;
-
-  const messageBuckets = { opener: 0, 1: 0, 2: 0, 3: 0 };
-  let repliesFromFollowups = 0;
-  const latencyHours = [];
-  attributionRows.forEach(r => {
-    const step = r.attributed_step !== null ? Math.min(3, Number(r.attributed_step)) : null;
-    if (step === null) {
-      messageBuckets.opener++;
-    } else {
-      messageBuckets[step]++;
-      repliesFromFollowups++;
-    }
-    const sendTime = step === null
-      ? (r.opener_created_at ? new Date(r.opener_created_at) : null)
-      : new Date(r.followup_send_date + 'T00:00:00');
-    if (sendTime && r.reply_created_at) {
-      const hours = (new Date(r.reply_created_at) - sendTime) / 3600000;
-      if (hours >= 0) latencyHours.push(hours);
-    }
-  });
+  const { totalReplies, messageBuckets, repliesFromFollowups, latencyHours } = await loadReplyAttributionForPeriod(workspaceId, platform, currentStart, currentEnd);
 
   // "Which message gets the reply" is deliberately lifetime/cumulative, not
   // scoped to the range tabs — same reasoning as the existing Opener A/B

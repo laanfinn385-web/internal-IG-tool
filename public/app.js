@@ -5089,6 +5089,16 @@ function renderOverviewTiles(data) {
     $('#an-tile-best-weekday').textContent = '–';
     $('#an-tile-best-weekday-sub').textContent = '';
   }
+
+  $('#an-tile-avg-days-to-reply').textContent = data.avgDaysToRespond != null ? `${data.avgDaysToRespond}d` : '–';
+
+  if (data.repliesFromOpenerPct != null) {
+    $('#an-tile-reply-split').textContent = pctText(data.repliesFromOpenerPct);
+    $('#an-tile-reply-split-sub').textContent = `${pctText(data.repliesFromFollowupPct)} from a follow-up`;
+  } else {
+    $('#an-tile-reply-split').textContent = '–';
+    $('#an-tile-reply-split-sub').textContent = '';
+  }
 }
 
 const WEEKDAY_FULL = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
