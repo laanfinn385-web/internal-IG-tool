@@ -1338,6 +1338,15 @@ app.post('/api/outreach', asyncRoute(async (req, res) => {
 const HOUR_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Amsterdam', hour: 'numeric', hourCycle: 'h23' });
 const WEEKDAY_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Amsterdam', weekday: 'short' });
 const MIN_BUCKET_SENDS = 10; // below this, a bucket's rate is too noisy to call "best"/"weakest"
+// A lead who hasn't replied yet might still reply — it typically takes up to
+// ~2 weeks to know either way (confirmed against this workspace's own real
+// reply-latency distribution). Account health's trust/trend numbers treat
+// anything sent more recently than this as "too soon to judge" rather than
+// counting it as a non-reply, or every account would look like it's
+// declining purely because its newest sends haven't had time to convert
+// yet. Does NOT apply to raw send-volume reporting (weekly sends, the
+// last-14-days table) — only to anything that judges a REPLY rate.
+const REPLY_MATURITY_DAYS = 14;
 
 async function loadReplyAttributedSends(workspaceId, platform) {
   const rows = await sql`
@@ -1396,11 +1405,14 @@ function bestBucket(buckets) {
 function computeTrustScore(sends, recentHealthEventCount) {
   if (sends.length === 0) return { score: null, replyTrendScore: null, blocksScore: null, baselineRate: null, recentRate: null };
   const earliestDate = sends[0].date;
-  const today = todayStr();
+  // "Recent" means the 28 days before the maturity cutoff, not the 28 days
+  // before today — a send from 3 days ago hasn't had its ~2-week window to
+  // reply yet, so it isn't a non-reply, it's just unresolved.
+  const matureEnd = daysAgoStr(REPLY_MATURITY_DAYS);
   const baselineEnd = todayStr(new Date(new Date(earliestDate + 'T00:00:00').getTime() + 27 * 86400000));
   const baselineSends = sends.filter(a => a.date <= baselineEnd);
-  const recentStart = daysAgoStr(27);
-  const recentSends = sends.filter(a => a.date >= recentStart && a.date <= today);
+  const recentStart = daysAgoStr(27 + REPLY_MATURITY_DAYS);
+  const recentSends = sends.filter(a => a.date >= recentStart && a.date <= matureEnd);
   const baselineRate = rateOf(baselineSends.filter(a => a.replied).length, baselineSends.length);
   const recentRate = rateOf(recentSends.filter(a => a.replied).length, recentSends.length);
 
@@ -1431,11 +1443,14 @@ function mondayOf(dateStr) {
   return todayStr(d);
 }
 
-// `weeksCount` consecutive Monday-start weeks ending with the current week —
-// shared by the leaderboard's sparkline and the account detail route's own
-// weekly chart, so both read the exact same week boundaries.
-function weeklyReplyRateSeries(sends, weeksCount) {
-  const curMonday = mondayOf(todayStr());
+// `weeksCount` consecutive Monday-start weeks ending with the week
+// containing `anchorDate` (defaults to today) — shared by the leaderboard's
+// sparkline and the account detail route's own weekly chart, so both read
+// the exact same week boundaries. Both callers pass the maturity-shifted
+// anchor (see REPLY_MATURITY_DAYS) so this reply-rate trend line never ends
+// on a too-fresh, not-yet-converted week that would look like a fake dip.
+function weeklyReplyRateSeries(sends, weeksCount, anchorDate) {
+  const curMonday = mondayOf(anchorDate || todayStr());
   const mondays = Array.from({ length: weeksCount }, (_, i) => {
     const d = new Date(curMonday + 'T00:00:00');
     d.setDate(d.getDate() - (weeksCount - 1 - i) * 7);
@@ -1982,7 +1997,7 @@ app.get('/api/analytics/accounts', asyncRoute(async (req, res) => {
       : 0;
     a.trustScore = trust.score;
     a.healthStatus = accountHealthStatus(sends, daysSinceFirstSend, trust.score);
-    a.sparkline = weeklyReplyRateSeries(sends, 8);
+    a.sparkline = weeklyReplyRateSeries(sends, 8, daysAgoStr(REPLY_MATURITY_DAYS));
   });
 
   res.json({ leaderboard: ranked, notEnoughData });
@@ -2021,16 +2036,20 @@ app.get('/api/analytics/accounts/:id', asyncRoute(async (req, res) => {
   const daysSinceFirstSend = Math.round((new Date(today + 'T00:00:00') - new Date(sends[0].date + 'T00:00:00')) / 86400000);
   const status = accountHealthStatus(sends, daysSinceFirstSend, trust.score);
 
-  // Stat tiles: last `weeks` weeks vs. the same-length window before that.
-  const windowStart = daysAgoStr(weeks * 7 - 1);
-  const prevWindowEnd = daysAgoStr(weeks * 7);
-  const prevWindowStart = daysAgoStr(weeks * 14 - 1);
-  const windowSends = sends.filter(a => a.date >= windowStart && a.date <= today);
+  // Stat tiles: last `weeks` weeks vs. the same-length window before that —
+  // both windows end at the maturity cutoff (see REPLY_MATURITY_DAYS), not
+  // today, so the newest not-yet-resolved sends never drag these numbers
+  // down and falsely read as a decline.
+  const matureToday = daysAgoStr(REPLY_MATURITY_DAYS);
+  const windowStart = daysAgoStr(weeks * 7 - 1 + REPLY_MATURITY_DAYS);
+  const prevWindowEnd = daysAgoStr(weeks * 7 + REPLY_MATURITY_DAYS);
+  const prevWindowStart = daysAgoStr(weeks * 14 - 1 + REPLY_MATURITY_DAYS);
+  const windowSends = sends.filter(a => a.date >= windowStart && a.date <= matureToday);
   const prevWindowSends = sends.filter(a => a.date >= prevWindowStart && a.date <= prevWindowEnd);
   const deltaPts = (cur, prev) => (cur === null || prev === null ? null : Math.round((cur - prev) * 10) / 10);
 
   const [[{ count: appointmentsCount }], [{ count: prevAppointmentsCount }]] = await Promise.all([
-    sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE l.account_id = ${id} AND e.event = 'call_booked' AND e.date >= ${windowStart} AND e.date <= ${today}`,
+    sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE l.account_id = ${id} AND e.event = 'call_booked' AND e.date >= ${windowStart} AND e.date <= ${matureToday}`,
     sql`SELECT count(*) FROM lead_events e JOIN leads l ON l.id = e.lead_id WHERE l.account_id = ${id} AND e.event = 'call_booked' AND e.date >= ${prevWindowStart} AND e.date <= ${prevWindowEnd}`
   ]);
 
@@ -2048,8 +2067,10 @@ app.get('/api/analytics/accounts/:id', asyncRoute(async (req, res) => {
 
   // Weekly reply rate + this account's own early baseline (its first 4
   // calendar weeks) as a dashed reference — a line sliding under it is the
-  // warning sign the mockup calls out.
-  const weeklySeries = weeklyReplyRateSeries(sends, weeks);
+  // warning sign the mockup calls out. Anchored to the maturity cutoff, not
+  // today — otherwise the line's own last week or two would always dip
+  // toward zero as a rendering artifact, not a real signal.
+  const weeklySeries = weeklyReplyRateSeries(sends, weeks, matureToday);
   const baselineEnd = todayStr(new Date(new Date(sends[0].date + 'T00:00:00').getTime() + 27 * 86400000));
   const baselineSends = sends.filter(a => a.date <= baselineEnd);
   const earlyBaselineRate = rateOf(baselineSends.filter(a => a.replied).length, baselineSends.length);
@@ -2057,13 +2078,16 @@ app.get('/api/analytics/accounts/:id', asyncRoute(async (req, res) => {
   // Weekly sends vs. this account's timing sequence's plateau daily limit
   // (its eventual steady-state cap, not day 1's ramp value) — approximate,
   // ignores rest days/pacing blocks, same as every other "implied cap" this
-  // tool already shows elsewhere.
+  // tool already shows elsewhere. Unlike weeklySeries above, this is pure
+  // send volume with no reply judgment involved, so it's anchored to today
+  // — Finn watching whether an account is actually sending right now
+  // shouldn't be looking at data that's deliberately 2 weeks stale.
   let weeklyCap = null;
   if (account.timing_sequence_id) {
     const [plateau] = await sql`SELECT daily_limit FROM timing_sequence_ramp_days WHERE sequence_id = ${account.timing_sequence_id} AND workspace_id = ${workspaceId} ORDER BY day_number DESC LIMIT 1`;
     if (plateau) weeklyCap = plateau.daily_limit * 7;
   }
-  const weeklySends = weeklySeries.map(w => ({ weekStart: w.weekStart, sends: w.sends }));
+  const weeklySends = weeklyReplyRateSeries(sends, weeks).map(w => ({ weekStart: w.weekStart, sends: w.sends }));
 
   // Last 14 days, day by day.
   const last14Days = Array.from({ length: 14 }, (_, i) => daysAgoStr(13 - i));
@@ -2109,7 +2133,7 @@ app.get('/api/analytics/accounts/:id', asyncRoute(async (req, res) => {
   res.json({
     ...base, notEnoughData: false,
     trustScore: trust.score, replyTrendScore: trust.replyTrendScore, blocksScore: trust.blocksScore,
-    status, daysSinceFirstSend, weeks,
+    status, daysSinceFirstSend, weeks, maturityDays: REPLY_MATURITY_DAYS,
     stats, weeklySeries, earlyBaselineRate, weeklySends, weeklyCap,
     last14, eventLog, hourBuckets,
     whatDataSays, whatToDo

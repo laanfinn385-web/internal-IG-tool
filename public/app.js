@@ -4732,7 +4732,7 @@ async function loadAccountHealthDetail() {
     $('#ah-trust-score').textContent = data.trustScore ?? '–';
     $('#ah-status-badge').textContent = AH_STATUS_LABELS[data.status] || '';
     $('#ah-status-badge').className = 'an-tile-delta ' + (AH_STATUS_CLASS[data.status] || '');
-    $('#ah-subline').textContent = `Day ${data.daysSinceFirstSend} of sending`;
+    $('#ah-subline').textContent = `Day ${data.daysSinceFirstSend} of sending · reply numbers stop ${data.maturityDays} days ago, so recent sends have time to convert`;
     $('#ah-headline').textContent = data.status === 'watch' ? 'Trust is slipping' : data.status === 'warming_up' ? 'Still warming up' : 'Trust looks healthy';
 
     $('#ah-stat-sends').textContent = data.stats.sends;
