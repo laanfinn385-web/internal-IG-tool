@@ -66,7 +66,8 @@ function mapWorkspaceRow(r) {
     clientStatusLine: r.client_status_line,
     clientHealth: r.client_health,
     clientPortalToken: r.client_portal_token,
-    clientPortalLanguage: r.client_portal_language
+    clientPortalLanguage: r.client_portal_language,
+    clientScriptsEnabled: r.client_scripts_enabled
   };
 }
 
@@ -264,6 +265,7 @@ app.patch('/api/client/profile', asyncRoute(async (req, res) => {
     if (req.body[key] !== undefined) { sets.push(`${column} = $${i++}`); params.push(req.body[key]); }
   }
   if (req.body.clientHealth !== undefined) { sets.push(`client_health = $${i++}`); params.push(Math.max(0, Math.min(2, parseInt(req.body.clientHealth, 10) || 0))); }
+  if (req.body.clientScriptsEnabled !== undefined) { sets.push(`client_scripts_enabled = $${i++}`); params.push(!!req.body.clientScriptsEnabled); }
   if (req.body.clientTotalLeadsTarget !== undefined) { sets.push(`client_total_leads_target = $${i++}`); params.push(Math.max(0, parseInt(req.body.clientTotalLeadsTarget, 10) || 0)); }
   if (req.body.clientSince !== undefined) { sets.push(`client_since = $${i++}`); params.push(req.body.clientSince || null); }
   if (sets.length === 0) return res.json({ ok: true });
