@@ -107,9 +107,34 @@ async function init() {
   setupNav();
   setupHomeControls();
   setupOutreachControls();
+  setupOutreachVideoCard();
   setupScriptingControls();
   setupSessionControls();
   renderAll();
+}
+
+// Finn's own walkthrough recording — Dutch-only for now (it's a Dutch
+// voiceover), so English portals keep showing the plain "coming soon"
+// placeholder rather than a video half their clients can't follow. Set up
+// once here (not in renderOutreach, which re-runs on every period-tab
+// click) so clicking play isn't undone by the next re-render.
+const CP_OUTREACH_WALKTHROUGH_VIDEO_ID_NL = 'S4l6YMosYNo';
+
+function setupOutreachVideoCard() {
+  if (state.lang !== 'nl') return;
+  const card = $('#cp-outreach-video-card');
+  const videoId = CP_OUTREACH_WALKTHROUGH_VIDEO_ID_NL;
+  card.style.backgroundImage = `url(https://img.youtube.com/vi/${videoId}/hqdefault.jpg)`;
+  card.style.backgroundSize = 'cover';
+  card.style.backgroundPosition = 'center';
+  card.style.cursor = 'pointer';
+  $('#cp-outreach-video-sub').textContent = 'Bekijk de uitlegvideo';
+  card.addEventListener('click', () => {
+    card.style.backgroundImage = '';
+    card.style.cursor = 'default';
+    card.style.overflow = 'hidden';
+    card.innerHTML = `<iframe width="100%" height="100%" style="border:0;" src="https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0" title="${escapeHtml(t('How your outreach works'))}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+  }, { once: true });
 }
 
 // Sends a mutating request (POST/PATCH) to a token-scoped client-portal
