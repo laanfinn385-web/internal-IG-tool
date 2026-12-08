@@ -704,6 +704,7 @@ function applyClientAccountSettingsVisibility() {
   $('#settings-views-threshold-field').classList.toggle('hidden', isClient);
   $('#settings-connection-delay-field').classList.toggle('hidden', isClient);
   $('#settings-client-language-field').classList.toggle('hidden', !isClient);
+  $('#settings-client-scripts-field').classList.toggle('hidden', !isClient);
   $('#settings-formats-card').classList.toggle('hidden', !isClient);
   $('#settings-nav-formats-link').classList.toggle('hidden', !isClient);
   if (isClient) {
@@ -718,10 +719,20 @@ async function loadClientPortalLanguageSetting() {
   try {
     const { profile } = await fetchJson('/api/client/profile');
     $all('#settings-client-language-tabs .range-tab').forEach(b => b.classList.toggle('active', b.dataset.lang === (profile.clientPortalLanguage || 'en')));
+    $('#settings-client-scripts-enabled').checked = profile.clientScriptsEnabled !== false;
   } catch (e) {
     console.error('Could not load client portal language', e);
   }
 }
+
+$('#settings-client-scripts-enabled').addEventListener('change', async (e) => {
+  try {
+    await fetchJson('/api/client/profile', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientScriptsEnabled: e.target.checked }) });
+  } catch (err) {
+    e.target.checked = !e.target.checked;
+    alert(`Could not save: ${err.message}`);
+  }
+});
 
 $('#settings-client-language-tabs').addEventListener('click', async (e) => {
   const btn = e.target.closest('.range-tab');

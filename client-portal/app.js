@@ -145,6 +145,11 @@ function setupSidebar() {
   }
   $('#cp-sidebar-name').textContent = firstName + (p.clientLastName ? ` ${p.clientLastName}` : '');
 
+  // Outreach-only clients (no scripting plan) don't get a Scripts tab at
+  // all — defaults to shown (clientScriptsEnabled undefined counts as on)
+  // so this never silently hides it for an existing client workspace.
+  $all('.cp-nav-btn[data-page="scripting"]').forEach(b => b.classList.toggle('hidden', p.clientScriptsEnabled === false));
+
   if (p.clientRellaUrl) {
     $('#cp-nav-rella').href = p.clientRellaUrl;
     $('#cp-nav-rella').classList.remove('hidden');
@@ -188,6 +193,12 @@ function setupNav() {
 }
 
 function goTo(page) {
+  // Mirrors the hidden nav tab — belt-and-suspenders in case state.page
+  // ever gets set to 'scripting'/'session' some other way (e.g. a stale
+  // saved page) for a client whose scripting plan is off.
+  if ((page === 'scripting' || page === 'session') && state.profile.clientScriptsEnabled === false) {
+    page = 'home';
+  }
   state.page = page;
   renderAll();
 }
