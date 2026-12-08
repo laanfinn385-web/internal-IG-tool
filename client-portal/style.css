@@ -202,6 +202,14 @@ button { font-family: inherit; color: inherit; }
    above would apply along the wrong (column) axis instead of sizing width. */
 .cp-outreach-core-video.cp-video-standalone { flex: none; width: 100%; }
 .cp-play-circle { width: 80px; height: 80px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; box-shadow: var(--shadow-lift); }
+/* A real video thumbnail behind this text (see setupOutreachVideoCard in
+   app.js) can be any brightness/busyness — a dark, blurred pill behind the
+   caption keeps it readable regardless, instead of plain text sitting
+   directly on the photo. Looks identical to before on the flat "coming
+   soon" placeholder background, just with a faint pill around it. */
+.cp-video-caption { display: flex; flex-direction: column; align-items: center; gap: 2px; background: rgba(20, 20, 19, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border-radius: var(--r-pill); padding: 10px 22px; max-width: calc(100% - 32px); }
+.cp-video-caption span { font-size: 1.05rem; font-weight: 500; color: #fff; }
+.cp-video-caption span.sub { font-size: 0.85rem; font-weight: 400; color: rgba(255, 255, 255, 0.78); }
 .cp-outreach-core-col { flex: 3 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .cp-outreach-core-tile { flex: 1; border-radius: var(--r-lg); padding: 24px 26px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
 .cp-outreach-core-tile .label { font-size: 0.95rem; font-weight: 500; }
