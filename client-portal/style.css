@@ -196,18 +196,21 @@ button { font-family: inherit; color: inherit; }
 .cp-mini-stat-num .delta { font-size: 0.75rem; font-weight: 500; }
 
 .cp-outreach-core-row { display: flex; flex-wrap: wrap; gap: 24px; align-items: stretch; }
-.cp-outreach-core-video { flex: 7 1 520px; min-width: 0; aspect-ratio: 16/9; background: var(--border); border-radius: var(--r-xl); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+.cp-outreach-core-video { position: relative; overflow: hidden; flex: 7 1 520px; min-width: 0; aspect-ratio: 16/9; background: var(--border); border-radius: var(--r-xl); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 /* Used standalone (not inside .cp-outreach-core-row's row-flex) — e.g. the
    Scripting page's video placeholder — so the row-specific flex-basis
    above would apply along the wrong (column) axis instead of sizing width. */
 .cp-outreach-core-video.cp-video-standalone { flex: none; width: 100%; }
 .cp-play-circle { width: 80px; height: 80px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; box-shadow: var(--shadow-lift); }
 /* A real video thumbnail behind this text (see setupOutreachVideoCard in
-   app.js) can be any brightness/busyness — a dark, blurred pill behind the
-   caption keeps it readable regardless, instead of plain text sitting
-   directly on the photo. Looks identical to before on the flat "coming
-   soon" placeholder background, just with a faint pill around it. */
-.cp-video-caption { display: flex; flex-direction: column; align-items: center; gap: 2px; background: rgba(20, 20, 19, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border-radius: var(--r-pill); padding: 10px 22px; max-width: calc(100% - 32px); }
+   app.js) can be any brightness/busyness, and can itself carry baked-in
+   graphics anywhere in frame (e.g. a lower-third) — a full-width bottom
+   scrim, not just a pill hugging the text, keeps it readable and hides
+   whatever's behind it regardless. The parent's overflow:hidden clips this
+   to the card's rounded corners. Looks identical to before on the flat
+   "coming soon" placeholder background, just with a faint gradient at the
+   bottom instead of a fully transparent one. */
+.cp-video-caption { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: linear-gradient(to top, rgba(20, 20, 19, 0.97) 0%, rgba(20, 20, 19, 0.97) 82%, rgba(20, 20, 19, 0) 100%); padding: 22px 24px 18px; max-width: 100%; }
 .cp-video-caption span { font-size: 1.05rem; font-weight: 500; color: #fff; }
 .cp-video-caption span.sub { font-size: 0.85rem; font-weight: 400; color: rgba(255, 255, 255, 0.78); }
 .cp-outreach-core-col { flex: 3 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
@@ -352,14 +355,31 @@ button { font-family: inherit; color: inherit; }
   .cp-mini-stat-row { padding: 14px 16px; }
   .cp-mini-stat-num .value { font-size: 1.8rem; }
 
-  .cp-outreach-core-tile { padding: 18px 20px; }
+  /* Large desktop corner radii (--r-xl/--r-lg) read as oversized blobs once
+     these cards shrink down to mobile width — scale them down to match. */
+  .cp-outreach-core-video { border-radius: var(--r-lg); }
+  .cp-video-caption { padding: 18px 16px 14px; }
+  .cp-outreach-core-tile { padding: 18px 20px; border-radius: var(--r-md); }
   .cp-outreach-core-tile .value { font-size: 2.4rem; }
 
-  .cp-funnel-box { padding: 16px; }
+  .cp-funnel-box { padding: 16px; border-radius: var(--r-sm); }
   .cp-funnel-box .value { font-size: 2.1rem; }
+  /* The rate connector (e.g. "32% replied →") sits in a narrow column to the
+     left of its box on desktop; stood up next to a mobile-width box that
+     leaves the box indented and narrower than the step above it. Stack the
+     connector as a short horizontal strip above the box instead. */
+  .cp-funnel-item { flex-direction: column; align-items: stretch; gap: 6px; }
+  .cp-funnel-rate { flex-direction: row; width: auto; justify-content: flex-start; gap: 8px; padding-left: 6px; }
+  .cp-funnel-rate .arrow { display: inline-block; transform: rotate(90deg); }
 
   .cp-people-controls { width: 100%; }
   .cp-search { width: 100%; }
+  /* Four filter chips in a wrap-capable pill container fold onto a second
+     line and distort into a lopsided blob; scroll them horizontally in one
+     line instead, same pattern as a mobile segmented-control/chip row. */
+  #cp-people-filter-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #cp-people-filter-tabs::-webkit-scrollbar { display: none; }
+  #cp-people-filter-tabs .range-tab { flex: none; white-space: nowrap; }
 
   .cp-progress-track { height: 48px; }
   .cp-proj-card { padding: 20px; }
