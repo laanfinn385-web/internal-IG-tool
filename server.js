@@ -539,7 +539,7 @@ async function buildClientOutreachStats(workspace) {
   const perWeek = weekA.total;
   const leadRows = await sql`
     SELECT username, full_name, platform, stage, ever_positive_reply, ever_call_booked, stage_changed_at
-    FROM leads WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage <> 'new'
+    FROM leads WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage NOT IN ('new', 'qualified')
     ORDER BY stage_changed_at DESC NULLS LAST
     LIMIT 500
   `;
@@ -1078,11 +1078,16 @@ app.get('/api/home', asyncRoute(async (req, res) => {
     sendsTrend.push({ date: ds, count: igCount + liCount, instagram: igCount, linkedin: liCount });
   }
 
-  const [{ count }] = await sql`SELECT count(*) FROM leads WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage = 'new' ${platformClause(platform)}`;
+  // A client-account workspace's leads need to clear the qualifying
+  // session first — "available to send" means stage = 'qualified' there,
+  // not 'new' (see SYSTEM_STAGE_DEFAULTS / the qualify session in
+  // public/app.js). Everyone else is unaffected: stays 'new'.
+  const entryStage = (await isClientWorkspace(workspaceId)) ? 'qualified' : 'new';
+  const [{ count }] = await sql`SELECT count(*) FROM leads WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage = ${entryStage} ${platformClause(platform)}`;
   // Same independence from this endpoint's platform filter as sendsTrend
   // above — "New session" shows both platforms' ready-lead counts in its
   // subtitle no matter which tab is active.
-  const availableByPlatformRows = await sql`SELECT platform, count(*) FROM leads WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage = 'new' GROUP BY platform`;
+  const availableByPlatformRows = await sql`SELECT platform, count(*) FROM leads WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage = ${entryStage} GROUP BY platform`;
   const availableLeadsByPlatform = { instagram: 0, linkedin: 0 };
   availableByPlatformRows.forEach(r => { if (r.platform in availableLeadsByPlatform) availableLeadsByPlatform[r.platform] = Number(r.count); });
   const stageRows = await sql`SELECT stage, count(*) FROM leads WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL ${platformClause(platform)} GROUP BY stage`;
@@ -2424,6 +2429,13 @@ async function loadLeads(workspaceId) {
 // matching stage-PATCH to phase1 even runs (see both routes below).
 const SYSTEM_STAGE_DEFAULTS = [
   { key: 'new', label: 'New', color: '#D1CDC7', platforms: ['instagram', 'linkedin', 'threads'] },
+  // Client-account workspaces only (see loadEffectiveStages below) — a
+  // holding stage between import and "actually ready to send to", so a
+  // batch of freshly imported leads can be manually triaged (the
+  // qualifying session, public/app.js SIMPLE_SESSION_CONFIG.qualify)
+  // before any real outreach session can reach them. No registerSend/etc.
+  // flags — it's a pre-send gate, not a send-tracking stage.
+  { key: 'qualified', label: 'Qualified', color: '#2F6B3A', platforms: ['instagram', 'linkedin', 'threads'], clientOnly: true },
   { key: 'engaged', label: 'Engaged', color: '#696969', platforms: ['linkedin'] },
   { key: 'connection_sent', label: 'Connection sent', color: '#262627', platforms: ['linkedin'] },
   { key: 'phase1', label: 'Phase 1', color: '#A39C8E', platforms: ['instagram', 'linkedin', 'threads'], registerSend: true },
@@ -2443,18 +2455,29 @@ const STAGE_FLAG_COLUMNS = {
   registerCallBooked: 'register_call_booked'
 };
 
+// Cheap, single-column lookup — used anywhere a route needs to know
+// whether "available to send" means the qualifying gate is in play
+// (see the qualified stage above and its call sites below).
+async function isClientWorkspace(workspaceId) {
+  const [row] = await sql`SELECT is_client_account FROM workspaces WHERE id = ${workspaceId}`;
+  return !!(row && row.is_client_account);
+}
+
 // Merges SYSTEM_STAGE_DEFAULTS with this workspace's override/custom rows
 // into one ordered, effective stage list — the single source of truth
 // used by GET /api/lead-stages and by /api/home's stageCounts below.
 async function loadEffectiveStages(workspaceId) {
-  const rows = await sql`SELECT * FROM lead_stages WHERE workspace_id = ${workspaceId} AND archived_at IS NULL ORDER BY created_at ASC`;
+  const [rows, isClient] = await Promise.all([
+    sql`SELECT * FROM lead_stages WHERE workspace_id = ${workspaceId} AND archived_at IS NULL ORDER BY created_at ASC`,
+    isClientWorkspace(workspaceId)
+  ]);
   const overridesByKey = {};
   const customRows = [];
   rows.forEach(r => {
     if (SYSTEM_STAGE_KEYS.includes(r.stage_key)) overridesByKey[r.stage_key] = r;
     else customRows.push(r);
   });
-  const systemStages = SYSTEM_STAGE_DEFAULTS.map(d => {
+  const systemStages = SYSTEM_STAGE_DEFAULTS.filter(d => !d.clientOnly || isClient).map(d => {
     const o = overridesByKey[d.key];
     const flags = {};
     // A new boolean column reads NULL on every override row saved before
@@ -2563,16 +2586,23 @@ app.post('/api/leads/next', asyncRoute(async (req, res) => {
   const count = Math.max(1, Math.min(MAX_NEXT_COUNT, Number.isFinite(parsedCount) ? parsedCount : 15));
   const platform = normalizeLeadPlatform(body.platform);
   const excludeIds = Array.isArray(body.excludeIds) ? body.excludeIds.filter(id => typeof id === 'string') : [];
+  // Which stage counts as "next up" depends on the caller: a real outreach
+  // session (ig_message/li_engagement) wants whatever's sendable — 'new',
+  // or 'qualified' once a client workspace's qualifying gate applies — while
+  // the qualifying session itself always wants the raw 'new' pool it's
+  // triaging. Defaults to 'new' for any caller that doesn't pass it, so
+  // nothing but the frontend call sites that actually need to change had to.
+  const stage = body.stage === 'qualified' ? 'qualified' : 'new';
   const rows = excludeIds.length > 0
     ? await sql`
         SELECT * FROM leads
-        WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage = 'new' AND platform = ${platform} AND NOT (id = ANY(${excludeIds}))
+        WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage = ${stage} AND platform = ${platform} AND NOT (id = ANY(${excludeIds}))
         ORDER BY seq ASC
         LIMIT ${count}
       `
     : await sql`
         SELECT * FROM leads
-        WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage = 'new' AND platform = ${platform}
+        WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage = ${stage} AND platform = ${platform}
         ORDER BY seq ASC
         LIMIT ${count}
       `;
@@ -2593,7 +2623,10 @@ app.post('/api/leads/still-available', asyncRoute(async (req, res) => {
   const workspaceId = await getWorkspaceId(req);
   const leadIds = Array.isArray(req.body.leadIds) ? req.body.leadIds.filter(id => typeof id === 'string') : [];
   if (leadIds.length === 0) return res.json({ availableIds: [] });
-  const rows = await sql`SELECT id FROM leads WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage = 'new' AND id = ANY(${leadIds})`;
+  // Same 'new'-vs-'qualified' distinction as /api/leads/next above — the
+  // caller says which pool this resumed session's leads should still be in.
+  const stage = req.body.stage === 'qualified' ? 'qualified' : 'new';
+  const rows = await sql`SELECT id FROM leads WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL AND stage = ${stage} AND id = ANY(${leadIds})`;
   res.json({ availableIds: rows.map(r => r.id) });
 }));
 
@@ -2979,7 +3012,11 @@ app.post('/api/leads/:id/render-video', asyncRoute(async (req, res) => {
     // rather than trusted from before the fetch, since this render can
     // take tens of seconds.
     const [stillLead] = await sql`SELECT stage, deleted_at FROM leads WHERE id = ${id} AND workspace_id = ${workspaceId}`;
-    if (!stillLead || stillLead.deleted_at || stillLead.stage !== 'new') {
+    // "Still awaiting its first-touch send" — 'new', or 'qualified' once a
+    // client workspace's qualifying gate applies (same distinction as
+    // /api/leads/next above).
+    const sendableStage = (await isClientWorkspace(workspaceId)) ? 'qualified' : 'new';
+    if (!stillLead || stillLead.deleted_at || stillLead.stage !== sendableStage) {
       await deleteVideoBlobs([data.url]);
       await sql`UPDATE leads SET personalized_video_status = NULL, personalized_video_url = NULL, personalized_video_name = NULL, personalized_video_error = NULL, updated_at = now() WHERE id = ${id} AND workspace_id = ${workspaceId}`;
       return res.json({ discarded: true, name });
