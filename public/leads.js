@@ -199,6 +199,11 @@ async function loadLeads() {
     alert(`Could not load leads: ${e.message}`);
   }
   await loadRemindersByLead();
+  // CSV export is a client-account-only feature (see
+  // #leads-export-csv-btn's click handler below) — Finn's own workspaces
+  // never see the button at all.
+  const ws = activeWorkspace();
+  $('#leads-export-csv-btn').classList.toggle('hidden', !(ws && ws.isClientAccount));
   renderLeadsTable();
 }
 
@@ -1151,15 +1156,29 @@ $('#leads-selection-start').addEventListener('click', async () => {
   }
   const platform = selectedLeads[0].platform;
 
-  let kind = 'ig_message';
-  if (platform === 'linkedin') {
-    const stages = new Set(selectedLeads.map(l => l.stage));
+  // Client-account workspaces gate 'new'-stage leads behind a qualifying
+  // session first, regardless of platform — they only become eligible for
+  // a real outreach session once they're 'qualified' (see
+  // SYSTEM_STAGE_DEFAULTS/entryStageForWorkspace in server.js/app.js).
+  const ws = activeWorkspace();
+  const isClient = !!(ws && ws.isClientAccount);
+  const entryStage = isClient ? 'qualified' : 'new';
+  const stages = new Set(selectedLeads.map(l => l.stage));
+
+  let kind;
+  if (isClient && stages.has('new')) {
+    if (stages.size > 1) {
+      alert('Select leads that are all in the New stage to start a qualifying session.');
+      return;
+    }
+    kind = 'qualify';
+  } else if (platform === 'linkedin') {
     if (stages.size > 1) {
       alert('Select leads that are all in the same stage to start a session.');
       return;
     }
     const stage = selectedLeads[0].stage;
-    if (stage === 'new') {
+    if (stage === entryStage) {
       kind = 'li_engagement';
     } else if (stage === 'connection_sent') {
       kind = 'li_message';
@@ -1167,6 +1186,8 @@ $('#leads-selection-start').addEventListener('click', async () => {
       alert("Select either brand-new leads (for an engagement session) or leads whose connection request was accepted (for a phase 1 message session) to start a session here. Other stages don't have a session — use the stage dropdown to move a lead directly.");
       return;
     }
+  } else {
+    kind = 'ig_message';
   }
 
   // Instagram sends need an account attributed to them — same limit/cooldown
@@ -1542,6 +1563,30 @@ function handleCsvFile(file) {
   reader.onerror = () => alert('Could not read that file. Please try again.');
   reader.readAsText(file);
 }
+
+// Client-account workspaces only (see loadLeads()'s visibility toggle
+// above) — hands Finn a full, client-readable leads list to pass along.
+// Built entirely client-side from the already-loaded leadsState.leads,
+// reusing the csvCell/csvRow/downloadTextFile helpers from the existing
+// Analytics CSV export (public/app.js) rather than a new backend route.
+// Skips internal plumbing (video-render status/ids, account/opener UUIDs)
+// that would mean nothing to a client.
+$('#leads-export-csv-btn').addEventListener('click', () => {
+  const dateFmt = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  let csv = '﻿'; // Excel-safe BOM, same as the Analytics export.
+  csv += csvRow(['Username', 'Full name', 'Platform', 'Profile URL', 'Bio', 'Followers', 'Country', 'Stage', 'Notes', 'Ever replied', 'Ever positive reply', 'Ever call booked', 'Date added', 'Stage last changed']);
+  leadsState.leads.forEach(l => {
+    csv += csvRow([
+      l.username || '', l.fullName || '', l.platform || '', l.profileUrl || '', l.bio || '',
+      l.followers ?? '', l.country || '', stageLabel(l), l.notes || '',
+      l.everReply ? 'Yes' : 'No', l.everPositiveReply ? 'Yes' : 'No', l.everCallBooked ? 'Yes' : 'No',
+      dateFmt(l.createdAt), dateFmt(l.stageChangedAt)
+    ]);
+  });
+  const ws = activeWorkspace();
+  const name = ((ws && (ws.clientFirstName || ws.name)) || 'leads').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+  downloadTextFile(`${name}-leads.csv`, csv, 'text/csv;charset=utf-8');
+});
 
 const leadsFileInput = $('#leads-file-input');
 $('#leads-import-btn').addEventListener('click', () => leadsFileInput.click());

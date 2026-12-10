@@ -1487,7 +1487,7 @@ async function startSinglePlatformSession(platform, explicitCount, isDailyGoal, 
   const data = await fetchJson('/api/leads/next', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ count, platform })
+    body: JSON.stringify({ count, platform, stage: entryStageForWorkspace() })
   });
   const leads = data.leads || [];
   if (leads.length < count) {
@@ -1514,9 +1514,10 @@ async function startCombiSession(explicitIgCount, explicitLiCount, isDailyGoal, 
   const rawLiCount = explicitLiCount ?? Number($('#combi-li-size-input').value);
   const liCount = Math.max(1, Number.isFinite(rawLiCount) && rawLiCount > 0 ? Math.round(rawLiCount) : 15);
 
+  const stage = entryStageForWorkspace();
   const [igData, liData] = await Promise.all([
-    fetchJson('/api/leads/next', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ count: igCount, platform: 'instagram' }) }),
-    fetchJson('/api/leads/next', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ count: liCount, platform: 'linkedin' }) })
+    fetchJson('/api/leads/next', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ count: igCount, platform: 'instagram', stage }) }),
+    fetchJson('/api/leads/next', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ count: liCount, platform: 'linkedin', stage }) })
   ]);
   const igLeads = igData.leads || [];
   const liLeads = liData.leads || [];
@@ -1604,9 +1605,19 @@ function leadToProfile(l) {
 
 // 'message' kinds (ig_message/li_message) go through the video-preload
 // screen (if applicable) then the full swipeable dashboard. 'simple' kinds
-// (LinkedIn engagement/connection) skip straight to the lightweight
-// swipeable card — neither renders a video or composes a message.
-const SIMPLE_SESSION_KINDS = ['li_engagement', 'li_connection'];
+// (LinkedIn engagement/connection, and a client workspace's qualifying
+// session) skip straight to the lightweight swipeable card — neither
+// renders a video or composes a message.
+const SIMPLE_SESSION_KINDS = ['li_engagement', 'li_connection', 'qualify'];
+
+// A client-account workspace's leads need to clear the qualifying session
+// before they're "available to send" — see SYSTEM_STAGE_DEFAULTS
+// (server.js) and SIMPLE_SESSION_CONFIG.qualify below. Everyone else keeps
+// using 'new' exactly as before.
+function entryStageForWorkspace() {
+  const ws = activeWorkspace();
+  return (ws && ws.isClientAccount) ? 'qualified' : 'new';
+}
 
 // Shared by the home "next N" flow (goal mode — opts = {mode:'goal', target})
 // and the Leads page's "start session with selected" flow (fixed mode —
@@ -2554,7 +2565,7 @@ async function decide(status) {
       const data = await fetchJson('/api/leads/next', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ count: 1, excludeIds, platform: p.platform })
+        body: JSON.stringify({ count: 1, excludeIds, platform: p.platform, stage: entryStageForWorkspace() })
       });
       const newLeads = data.leads || [];
       if (newLeads.length > 0) {
@@ -3392,6 +3403,15 @@ const SIMPLE_SESSION_CONFIG = {
   li_connection: {
     title: 'Connection session', positiveLabel: 'Connected', positiveKey: 'c', negativeLabel: 'Delete', negativeKey: 'n', positiveStage: 'connection_sent',
     engageLabel: 'Ready to connect', steps: () => []
+  },
+  // Client-account workspaces only — triages freshly imported leads before
+  // they're eligible for a real outreach session at all (see
+  // entryStageForWorkspace and SYSTEM_STAGE_DEFAULTS in server.js). A for
+  // qualified, N for not qualified (deleted) — same two-key swipe pattern
+  // as the two LinkedIn kinds above, just without the profile-prep steps.
+  qualify: {
+    title: 'Qualifying session', positiveLabel: 'Qualified', positiveKey: 'a', negativeLabel: 'Not qualified', negativeKey: 'n', positiveStage: 'qualified',
+    engageLabel: 'Does this lead fit?', steps: () => []
   }
 };
 
@@ -3493,10 +3513,14 @@ async function decideSimple(positive) {
   if (willNeedTopUp) {
     try {
       const excludeIds = state.profiles.map(pr => pr.leadId).filter(Boolean);
+      // The qualifying session tops up from the raw 'new' pool it's
+      // triaging — every other simple-session kind wants whatever's
+      // actually sendable (entryStageForWorkspace).
+      const stage = state.sessionKind === 'qualify' ? 'new' : entryStageForWorkspace();
       const data = await fetchJson('/api/leads/next', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ count: 1, excludeIds, platform: p.platform })
+        body: JSON.stringify({ count: 1, excludeIds, platform: p.platform, stage })
       });
       const newLeads = data.leads || [];
       if (newLeads.length > 0) {
@@ -4064,15 +4088,22 @@ $('#saved-session-continue-li-btn').addEventListener('click', () => resumeSavedS
 // Profiles still queued in `profiles[0..index)` (shouldn't happen — a
 // resume always starts at index 0 — but guarded defensively) are left
 // alone since they're not about to be re-presented.
-async function dropStaleProfiles(profiles) {
+async function dropStaleProfiles(profiles, sessionKind) {
   const leadIds = profiles.map(p => p.leadId).filter(Boolean);
   if (leadIds.length === 0) return profiles;
+  // Only ig_message/li_engagement (and the qualifying session itself) pull
+  // from the 'new'-vs-'qualified' pool this distinction is about — every
+  // other kind (li_connection, li_message, combi) keeps the prior
+  // behavior (defaults to 'new' server-side, unchanged by this param).
+  const stage = sessionKind === 'qualify' ? 'new'
+    : (sessionKind === 'ig_message' || sessionKind === 'li_engagement') ? entryStageForWorkspace()
+    : undefined;
   let availableIds;
   try {
     const data = await fetchJson('/api/leads/still-available', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ leadIds })
+      body: JSON.stringify({ leadIds, stage })
     });
     availableIds = new Set(data.availableIds || []);
   } catch (e) {
@@ -4088,7 +4119,7 @@ async function dropStaleProfiles(profiles) {
 }
 
 async function enterResumedSession(profiles, sessionKind, sessionMode, sessionTarget, sentCount, isDailyGoal, accountId) {
-  profiles = await dropStaleProfiles(profiles);
+  profiles = await dropStaleProfiles(profiles, sessionKind);
   if (profiles.length === 0) {
     // Every queued lead turned out to already be handled elsewhere — same
     // "nothing left to resume" outcome resumeSavedSession already shows for
