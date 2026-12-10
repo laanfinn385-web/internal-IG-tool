@@ -1786,6 +1786,12 @@ async function beginSessionWithLeads(leads, opts = {}) {
   }
   saveSession();
   if (SIMPLE_SESSION_KINDS.includes(state.sessionKind)) {
+    // The qualifying session is a fast, high-volume triage pass — opening
+    // each profile by hand would undo the whole point of making it quick.
+    // Safe to call here (no `await` has run yet on this path, so user-
+    // gesture activation from the "Start session" click is still live) —
+    // li_engagement/li_connection are unchanged, still manual-open-only.
+    if (state.sessionKind === 'qualify') openFirstProfileTab();
     enterSimpleSession();
     return;
   }
@@ -3442,10 +3448,17 @@ function renderSimpleSessionProfile() {
     renderSessionProgressDots('simple-progress-dots', state.profiles.length, state.index);
   }
 
+  // Hardcoded "...on LinkedIn" made sense while every simple-session kind
+  // was LinkedIn-only (li_engagement/li_connection) — the qualifying
+  // session can carry leads of any platform, so this now reads off the
+  // actual lead the same way the main dashboard's #profile-link does.
+  const isLinkedin = p.platform === 'linkedin';
   $('#simple-session-title').textContent = cfg.title;
   $('#simple-session-fullname').textContent = p.fullName || 'Unknown';
   $('#simple-session-link').href = p.profileUrl || '#';
+  $('#simple-session-link').textContent = isLinkedin ? 'Open profile on LinkedIn ↗' : 'Open profile on Instagram ↗';
   $('#simple-session-avatar-link').href = p.profileUrl || '#';
+  $('#simple-session-avatar-link').title = isLinkedin ? 'Open profile on LinkedIn' : 'Open profile on Instagram';
   const avatar = $('#simple-session-avatar');
   avatar.textContent = initialsFor(p.fullName || p.username);
   avatar.style.background = toneForId(p.leadId || p.username || p.fullName || '');
@@ -3473,6 +3486,18 @@ async function decideSimple(positive) {
   const cfg = currentSimpleConfig();
   const status = positive ? cfg.positiveStage : 'not_qualified';
 
+  // Must happen here, synchronously (before any `await` below), or the
+  // browser treats it as a popup once the A/N key's user-gesture
+  // activation lapses — same reasoning as decide()'s knownNext handling.
+  // Only the qualifying session auto-opens at all (li_engagement/
+  // li_connection stay manual-open, unchanged) — see beginSessionWithLeads.
+  // Goal-mode top-up (no known next profile yet) never applies to
+  // qualifying sessions in practice, so there's nothing to reserve here.
+  if (state.sessionKind === 'qualify') {
+    const knownNext = state.profiles[state.index + 1];
+    if (knownNext) openProfileTab(knownNext.profileUrl);
+  }
+
   const positiveBtn = $('#simple-positive-btn');
   const negativeBtn = $('#simple-negative-btn');
   positiveBtn.disabled = true;
@@ -3481,7 +3506,8 @@ async function decideSimple(positive) {
   // Goal mode (Home's "reach N engaged") tops the queue back up on a
   // disqualify the same way the message-session dashboard's decide() does —
   // see the comment there for why the tab-reservation dance isn't needed
-  // here (no tab is opened automatically in a simple session at all).
+  // here (no tab is opened automatically in a simple session at all,
+  // except the qualifying session above).
   const sentCountAfterThis = state.sentCount + (positive ? 1 : 0);
   const willNeedTopUp = state.sessionMode === 'goal'
     && state.index >= state.profiles.length - 1
