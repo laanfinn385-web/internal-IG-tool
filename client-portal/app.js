@@ -113,22 +113,22 @@ async function init() {
   renderAll();
 }
 
-// Finn's own walkthrough recording — Dutch-only for now (it's a Dutch
-// voiceover), so English portals keep showing the plain "coming soon"
-// placeholder rather than a video half their clients can't follow. Set up
-// once here (not in renderOutreach, which re-runs on every period-tab
-// click) so clicking play isn't undone by the next re-render.
+// Finn's own walkthrough recordings — one per client-portal language (each
+// has a voiceover in that language), so a portal only ever shows the
+// version its client can actually follow. Set up once here (not in
+// renderOutreach, which re-runs on every period-tab click) so clicking
+// play isn't undone by the next re-render.
 const CP_OUTREACH_WALKTHROUGH_VIDEO_ID_NL = 'S4l6YMosYNo';
+const CP_OUTREACH_WALKTHROUGH_VIDEO_ID_EN = 'EHGyrg0g84E';
 
 function setupOutreachVideoCard() {
-  if (state.lang !== 'nl') return;
   const card = $('#cp-outreach-video-card');
-  const videoId = CP_OUTREACH_WALKTHROUGH_VIDEO_ID_NL;
+  const videoId = state.lang === 'nl' ? CP_OUTREACH_WALKTHROUGH_VIDEO_ID_NL : CP_OUTREACH_WALKTHROUGH_VIDEO_ID_EN;
   card.style.backgroundImage = `url(https://img.youtube.com/vi/${videoId}/hqdefault.jpg)`;
   card.style.backgroundSize = 'cover';
   card.style.backgroundPosition = 'center';
   card.style.cursor = 'pointer';
-  $('#cp-outreach-video-sub').textContent = 'Bekijk de uitlegvideo';
+  $('#cp-outreach-video-sub').textContent = state.lang === 'nl' ? 'Bekijk de uitlegvideo' : 'Watch the walkthrough video';
   card.addEventListener('click', () => {
     card.style.backgroundImage = '';
     card.style.cursor = 'default';
