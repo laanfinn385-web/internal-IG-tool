@@ -1762,6 +1762,12 @@ kbd {
 .range-inputs { display: flex; gap: 12px; margin: 6px 0 4px 34px; }
 .range-inputs label { flex: 1; }
 
+.dupe-check-modal { width: 640px; max-width: 92vw; }
+.dupe-results-list { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; margin: 14px 0 0; padding: 0; list-style: none; }
+.dupe-result-row { background: var(--card-bg-alt); border-radius: var(--r-sm); }
+.dupe-result-row label { display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin: 0; cursor: pointer; font-weight: 450; }
+.dupe-result-row input { width: auto; margin: 0; }
+
 .mapping-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

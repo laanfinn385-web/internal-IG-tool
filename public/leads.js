@@ -1442,6 +1442,77 @@ $('#delete-confirm-btn').addEventListener('click', () => {
   if (ids.length > 0) deleteLeads(ids);
 });
 
+// ---------- Check duplicates modal ----------
+// Matches pasted usernames against leadsState.leads, the full already-loaded
+// set for the workspace (same list the CSV export reads from) — no backend
+// round-trip needed, since every lead for the workspace is already in memory.
+
+function parsePastedUsernames(raw) {
+  return Array.from(new Set(
+    raw.split(/[\s,]+/)
+      .map(s => s.trim().replace(/^@/, '').toLowerCase())
+      .filter(Boolean)
+  ));
+}
+
+$('#leads-check-duplicates-btn').addEventListener('click', () => {
+  $('#dupe-check-input').value = '';
+  $('#dupe-check-results').classList.add('hidden');
+  $('#dupe-check-delete-btn').classList.add('hidden');
+  $('#leads-duplicate-check-modal').classList.remove('hidden');
+});
+
+$('#dupe-check-cancel-btn').addEventListener('click', () => $('#leads-duplicate-check-modal').classList.add('hidden'));
+
+$('#dupe-check-run-btn').addEventListener('click', () => {
+  const pasted = parsePastedUsernames($('#dupe-check-input').value);
+  const list = $('#dupe-results-list');
+  list.innerHTML = '';
+
+  if (pasted.length === 0) {
+    $('#dupe-check-summary').textContent = 'Paste at least one username.';
+    $('#dupe-check-results').classList.remove('hidden');
+    $('#dupe-check-delete-btn').classList.add('hidden');
+    return;
+  }
+
+  const byUsername = new Map();
+  leadsState.leads.forEach(l => {
+    if (l.username) byUsername.set(l.username.toLowerCase(), l);
+  });
+  const matches = [];
+  let unmatchedCount = 0;
+  pasted.forEach(u => {
+    const lead = byUsername.get(u);
+    if (lead) matches.push(lead); else unmatchedCount++;
+  });
+
+  $('#dupe-check-summary').textContent = matches.length === 0
+    ? `No matches found in your lead list (checked ${pasted.length} username${pasted.length === 1 ? '' : 's'}).`
+    : `Found ${matches.length} of ${pasted.length} already in your lead list${unmatchedCount ? ` (${unmatchedCount} not found)` : ''}.`;
+
+  matches.forEach(lead => {
+    const li = document.createElement('li');
+    li.className = 'dupe-result-row';
+    li.innerHTML = `
+      <label>
+        <input type="checkbox" class="dupe-result-checkbox" data-id="${escapeHtml(lead.id)}" checked>
+        <span>@${escapeHtml(lead.username)} <span class="muted">${lead.fullName ? '· ' + escapeHtml(lead.fullName) + ' ' : ''}· ${escapeHtml(lead.platform)} · ${escapeHtml(stageLabel(lead))}</span></span>
+      </label>`;
+    list.appendChild(li);
+  });
+
+  $('#dupe-check-results').classList.remove('hidden');
+  $('#dupe-check-delete-btn').classList.toggle('hidden', matches.length === 0);
+});
+
+$('#dupe-check-delete-btn').addEventListener('click', () => {
+  const ids = $all('.dupe-result-checkbox:checked').map(cb => cb.dataset.id);
+  if (ids.length === 0) return;
+  $('#leads-duplicate-check-modal').classList.add('hidden');
+  deleteLeads(ids);
+});
+
 // ---------- Add lead modal ----------
 
 function updateAddModalFieldsForPlatform() {
