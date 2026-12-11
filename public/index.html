@@ -874,6 +874,7 @@
         </div>
         <div class="leads-toolbar" id="leads-toolbar-actions">
           <button id="leads-delete-btn" class="btn-ghost">Delete leads</button>
+          <button id="leads-check-duplicates-btn" class="btn-secondary">Check duplicates</button>
           <button id="leads-export-csv-btn" class="btn-secondary hidden">Export CSV</button>
           <button id="leads-import-btn" class="btn-secondary">Import CSV</button>
           <button id="leads-add-btn" class="btn-primary">Add lead</button>
@@ -1100,6 +1101,27 @@
           <div class="modal-actions">
             <button id="delete-cancel-btn" class="btn-secondary">Cancel</button>
             <button id="delete-confirm-btn" class="btn-reject">Delete</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Check usernames for duplicates — paste a list of usernames a
+           client flagged and see which are already in the lead list. -->
+      <div id="leads-duplicate-check-modal" class="modal-overlay hidden">
+        <div class="modal dupe-check-modal">
+          <h3>Check usernames for duplicates</h3>
+          <p class="muted" style="margin-top:-8px;">Paste usernames below (one per line, or separated by commas/spaces) to see which ones are already in your lead list.</p>
+          <label>Usernames
+            <textarea id="dupe-check-input" rows="6" placeholder="username_one&#10;username_two&#10;username_three"></textarea>
+          </label>
+          <div id="dupe-check-results" class="hidden">
+            <p class="muted" id="dupe-check-summary"></p>
+            <ul class="dupe-results-list" id="dupe-results-list"></ul>
+          </div>
+          <div class="modal-actions">
+            <button id="dupe-check-cancel-btn" class="btn-secondary">Close</button>
+            <button id="dupe-check-delete-btn" class="btn-reject hidden">Delete selected</button>
+            <button id="dupe-check-run-btn" class="btn-primary">Check</button>
           </div>
         </div>
       </div>
