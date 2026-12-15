@@ -1203,7 +1203,7 @@ app.get('/api/home', asyncRoute(async (req, res) => {
         JOIN ig_accounts la ON la.id = l.account_id
         JOIN message_sequence_followups msf
           ON msf.sequence_id = COALESCE(la.message_sequence_id, ${defaultSeqId})
-         AND msf.phase = 1 AND msf.step = l.phase_step + 1
+         AND msf.phase = 1 AND msf.step = l.phase_step + 1 AND msf.step <= COALESCE(l.phase_step_cap, msf.step)
         LEFT JOIN message_sequence_followups msf_prev
           ON msf_prev.sequence_id = msf.sequence_id AND msf_prev.phase = msf.phase AND msf_prev.step = msf.step - 1
         LEFT JOIN LATERAL (
@@ -2840,6 +2840,27 @@ app.patch('/api/leads/:id', asyncRoute(async (req, res) => {
       if (FOLLOWUP_STAGES.includes(b.stage)) {
         sets.push(`phase_step = $${i++}`); params.push(0);
         sets.push('phase_started_at = now()');
+        // Freezes how many steps this phase's sequence has *right now* as
+        // this lead's ceiling (see every "due" query's phase_step_cap check
+        // below) — so adding a new step to the sequence later only ever
+        // applies to leads who enter this phase after that point, never
+        // retroactively sweeping up leads already sitting here (or past it).
+        const phaseNum = Number(b.stage.slice(-1));
+        let stepCap;
+        if (current.platform === 'linkedin') {
+          const [{ count }] = await sql`SELECT count(*)::int AS count FROM followup_templates WHERE workspace_id = ${workspaceId} AND platform = 'linkedin' AND phase = ${phaseNum}`;
+          stepCap = count;
+        } else {
+          const defaultSeqId = await getDefaultMessageSequenceId(workspaceId);
+          let sequenceId = defaultSeqId;
+          if (current.account_id) {
+            const [acct] = await sql`SELECT message_sequence_id FROM ig_accounts WHERE id = ${current.account_id}`;
+            if (acct && acct.message_sequence_id) sequenceId = acct.message_sequence_id;
+          }
+          const [{ count }] = await sql`SELECT count(*)::int AS count FROM message_sequence_followups WHERE sequence_id = ${sequenceId} AND phase = ${phaseNum}`;
+          stepCap = count;
+        }
+        sets.push(`phase_step_cap = $${i++}`); params.push(stepCap);
       }
       // LinkedIn-only: 'engaged' needs its own fresh clock too (read by the
       // connection-request due query below) — it isn't a follow-up phase, so
@@ -3431,7 +3452,7 @@ app.get('/api/accounts', asyncRoute(async (req, res) => {
     JOIN ig_accounts la ON la.id = l.account_id
     JOIN message_sequence_followups msf
       ON msf.sequence_id = COALESCE(la.message_sequence_id, ${defaultMessageSeqId})
-     AND msf.phase = 1 AND msf.step = l.phase_step + 1
+     AND msf.phase = 1 AND msf.step = l.phase_step + 1 AND msf.step <= COALESCE(l.phase_step_cap, msf.step)
     LEFT JOIN message_sequence_followups msf_prev
       ON msf_prev.sequence_id = msf.sequence_id AND msf_prev.phase = msf.phase AND msf_prev.step = msf.step - 1
     LEFT JOIN LATERAL (
@@ -4382,7 +4403,7 @@ app.get('/api/notifications', asyncRoute(async (req, res) => {
       JOIN message_sequence_followups msf
         ON msf.sequence_id = COALESCE(a.message_sequence_id, ${defaultMessageSeqId})
        AND msf.phase = CASE l.stage WHEN 'phase1' THEN 1 WHEN 'phase2' THEN 2 WHEN 'phase3' THEN 3 END
-       AND msf.step = l.phase_step + 1
+       AND msf.step = l.phase_step + 1 AND msf.step <= COALESCE(l.phase_step_cap, msf.step)
       LEFT JOIN message_sequence_followups msf_prev
         ON msf_prev.sequence_id = msf.sequence_id AND msf_prev.phase = msf.phase AND msf_prev.step = msf.step - 1
       LEFT JOIN LATERAL (
@@ -4405,7 +4426,7 @@ app.get('/api/notifications', asyncRoute(async (req, res) => {
         ON ft.workspace_id = ${workspaceId}
        AND ft.platform = 'linkedin'
        AND ft.phase = CASE l.stage WHEN 'phase1' THEN 1 WHEN 'phase2' THEN 2 WHEN 'phase3' THEN 3 END
-       AND ft.step = l.phase_step + 1
+       AND ft.step = l.phase_step + 1 AND ft.step <= COALESCE(l.phase_step_cap, ft.step)
       LEFT JOIN followup_templates ft_prev
         ON ft_prev.workspace_id = ft.workspace_id AND ft_prev.platform = ft.platform
        AND ft_prev.phase = ft.phase AND ft_prev.step = ft.step - 1
@@ -4635,7 +4656,7 @@ app.get('/api/followups/due', asyncRoute(async (req, res) => {
       LEFT JOIN message_sequences ms ON ms.id = COALESCE(a.message_sequence_id, ${defaultSeqId})
       JOIN message_sequence_followups msf
         ON msf.sequence_id = COALESCE(a.message_sequence_id, ${defaultSeqId})
-       AND msf.phase = ${phase} AND msf.step = l.phase_step + 1
+       AND msf.phase = ${phase} AND msf.step = l.phase_step + 1 AND msf.step <= COALESCE(l.phase_step_cap, msf.step)
       LEFT JOIN message_sequence_followups msf_prev
         ON msf_prev.sequence_id = msf.sequence_id AND msf_prev.phase = msf.phase AND msf_prev.step = msf.step - 1
       LEFT JOIN LATERAL (
@@ -4659,7 +4680,7 @@ app.get('/api/followups/due', asyncRoute(async (req, res) => {
              ft.step, ft.type, ft.message, ft.media_note,
              due_at_normalized(COALESCE(prev_sent.sent_at, l.phase_started_at), ft.day_offset - COALESCE(ft_prev.day_offset, 0), ${dueHour}) AS due_at
       FROM leads l
-      JOIN followup_templates ft ON ft.workspace_id = ${workspaceId} AND ft.platform = 'linkedin' AND ft.phase = ${phase} AND ft.step = l.phase_step + 1
+      JOIN followup_templates ft ON ft.workspace_id = ${workspaceId} AND ft.platform = 'linkedin' AND ft.phase = ${phase} AND ft.step = l.phase_step + 1 AND ft.step <= COALESCE(l.phase_step_cap, ft.step)
       LEFT JOIN followup_templates ft_prev
         ON ft_prev.workspace_id = ft.workspace_id AND ft_prev.platform = ft.platform
        AND ft_prev.phase = ft.phase AND ft_prev.step = ft.step - 1
