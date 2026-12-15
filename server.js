@@ -2241,6 +2241,17 @@ const REPLY_LATENCY_BUCKETS = [
   { key: 'over3d', label: 'Over 3 days', test: h => h >= 72 }
 ];
 const REPLY_SENTIMENT_LABELS = { interested: 'Interested', neutral: 'Neutral / question', not_interested: 'Not interested', out_of_office: 'Out of office' };
+// Finn's own reply speed (how long after a lead responded did he move
+// their stage), not the lead's — tighter buckets than REPLY_LATENCY_BUCKETS
+// above since this is about same-day reply habits, not multi-day lead
+// behavior.
+const RESPONSE_LAG_BUCKETS = [
+  { key: 'under15m', label: 'Under 15 min', test: h => h < 0.25 },
+  { key: '15m-1h', label: '15 min – 1 hour', test: h => h >= 0.25 && h < 1 },
+  { key: '1-4h', label: '1 – 4 hours', test: h => h >= 1 && h < 4 },
+  { key: '4-24h', label: '4 – 24 hours', test: h => h >= 4 && h < 24 },
+  { key: 'over24h', label: 'Over 24 hours', test: h => h >= 24 }
+];
 
 // Audience & follow-ups tab. "Which message gets the reply" attributes each
 // reply-producing lead_events row in the period to the latest follow-up
@@ -2340,11 +2351,42 @@ app.get('/api/analytics/audience', asyncRoute(async (req, res) => {
     sql`SELECT count(*) FROM followup_sends fs JOIN leads l ON l.id = fs.lead_id WHERE fs.workspace_id = ${workspaceId} AND fs.date >= ${currentStart} AND fs.date <= ${currentEnd} ${platformLeadClause}`
   ]);
 
+  // Finn's own reply speed vs. what happened to the lead afterward —
+  // deliberately lifetime/cumulative like whichMessage above, not scoped to
+  // the period tabs: a lead that got a fast reply might not book a call for
+  // another three weeks, so a period filter would understate outcomes for
+  // anything recent. Only covers replies with a manually-logged
+  // responded_at (see PATCH /api/leads/:id) — older replies have none, same
+  // "untagged" gap the sentiment chart already has.
+  const responseRows = await sql`
+    SELECT e.created_at AS recorded_at, e.responded_at, l.stage, l.ever_call_booked
+    FROM lead_events e JOIN leads l ON l.id = e.lead_id
+    WHERE e.workspace_id = ${workspaceId} AND e.event = 'positive_reply' AND e.responded_at IS NOT NULL
+      ${platformLeadClause}
+  `;
+  const responseSpeedRows = responseRows.map(r => ({
+    lagHours: Math.max(0, (new Date(r.recorded_at) - new Date(r.responded_at)) / 3600000),
+    // "Progressed" = reached any of the three destinations Finn cares about
+    // — still sitting in phase2 (or gone dead/cant_message) counts as none.
+    destination: r.ever_call_booked ? 'call_booked' : r.stage === 'in_conversation' ? 'in_conversation' : r.stage === 'phase3' ? 'phase3' : null
+  }));
+  const responseSpeedVsOutcome = RESPONSE_LAG_BUCKETS.map(b => {
+    const inBucket = responseSpeedRows.filter(r => b.test(r.lagHours));
+    const n = inBucket.length;
+    const progressed = inBucket.filter(r => r.destination).length;
+    return {
+      key: b.key, label: b.label, replies: n, progressedPct: rateOf(progressed, n),
+      phase3: inBucket.filter(r => r.destination === 'phase3').length,
+      inConversation: inBucket.filter(r => r.destination === 'in_conversation').length,
+      callBooked: inBucket.filter(r => r.destination === 'call_booked').length
+    };
+  });
+
   res.json({
     range, totalSends, totalReplies, followupsSent: Number(followupsSentCount),
     repliesFromFollowupsPct: rateOf(repliesFromFollowups, totalReplies),
     repliesWithin24hPct: rateOf(latencyHours.filter(h => h < 24).length, totalWithLatency),
-    whichMessage, byFollowerCount, byRecencyPosted, howFastRepliesArrive, whatRepliesSay
+    whichMessage, byFollowerCount, byRecencyPosted, howFastRepliesArrive, whatRepliesSay, responseSpeedVsOutcome
   });
 }));
 
@@ -2741,6 +2783,13 @@ app.patch('/api/leads/:id', asyncRoute(async (req, res) => {
   // rather than rejected, same as every other stray body field here.
   const VALID_SENTIMENTS = ['interested', 'neutral', 'not_interested', 'out_of_office'];
   const sentiment = VALID_SENTIMENTS.includes(b.sentiment) ? b.sentiment : null;
+  // Same deal — exactly when the lead actually replied (Finn types this in
+  // manually, there's no DM API), compared later against the lead_events
+  // row's own created_at (when this PATCH recorded it) to get his reply
+  // latency. Invalid/missing silently becomes null rather than rejecting
+  // the request.
+  const respondedAtParsed = b.respondedAt ? new Date(b.respondedAt) : null;
+  const respondedAt = respondedAtParsed && !isNaN(respondedAtParsed.getTime()) ? respondedAtParsed : null;
 
   // A stage change into a follow-up phase resets that phase's clock (fresh
   // day-0) and logs a dated event so period-based analytics (Positive
@@ -2842,7 +2891,7 @@ app.patch('/api/leads/:id', asyncRoute(async (req, res) => {
       // flag check based on stale data; they can't both pass the DB).
       if (enteringPositive && !current.ever_positive_reply) {
         sets.push('ever_positive_reply = true');
-        await sql`INSERT INTO lead_events (id, workspace_id, lead_id, event, date, sentiment) VALUES (${crypto.randomUUID()}, ${workspaceId}, ${id},'positive_reply', ${today}, ${sentiment}) ON CONFLICT (lead_id, event) DO NOTHING`;
+        await sql`INSERT INTO lead_events (id, workspace_id, lead_id, event, date, sentiment, responded_at) VALUES (${crypto.randomUUID()}, ${workspaceId}, ${id},'positive_reply', ${today}, ${sentiment}, ${respondedAt}) ON CONFLICT (lead_id, event) DO NOTHING`;
       }
       if (leavingPositive) {
         sets.push('ever_positive_reply = false');
@@ -2870,7 +2919,7 @@ app.patch('/api/leads/:id', asyncRoute(async (req, res) => {
       const leavingReply = !!(currentInfo && currentInfo.registerReply) && !enteringReply;
       if (enteringReply && !current.ever_reply) {
         sets.push('ever_reply = true');
-        await sql`INSERT INTO lead_events (id, workspace_id, lead_id, event, date, sentiment) VALUES (${crypto.randomUUID()}, ${workspaceId}, ${id},'reply', ${today}, ${sentiment}) ON CONFLICT (lead_id, event) DO NOTHING`;
+        await sql`INSERT INTO lead_events (id, workspace_id, lead_id, event, date, sentiment, responded_at) VALUES (${crypto.randomUUID()}, ${workspaceId}, ${id},'reply', ${today}, ${sentiment}, ${respondedAt}) ON CONFLICT (lead_id, event) DO NOTHING`;
       }
       if (leavingReply) {
         sets.push('ever_reply = false');

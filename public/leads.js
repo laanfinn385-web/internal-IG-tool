@@ -775,8 +775,9 @@ async function updateLeadField(id, field, value) {
     // above — a stage (like "In conversation") can fire both.
     const firesReplyEvent = !!(targetInfo && ((targetInfo.registerPositiveReply && !lead.everPositiveReply) || (targetInfo.registerReply && !lead.everReply)));
     if (firesReplyEvent) {
-      const sentiment = await promptForReplySentiment();
+      const { sentiment, respondedAt } = await promptForReplySentiment();
       if (sentiment) extra.sentiment = sentiment;
+      if (respondedAt) extra.respondedAt = respondedAt;
     }
     return applyLeadFieldUpdate(id, field, value, extra);
   }
@@ -866,15 +867,23 @@ $('#register-send-account-confirm-btn').addEventListener('click', () => {
 
 // ---------- "What did they say?" prompt ----------
 // Shown once, the first time a lead's stage move fires a reply/positive_reply
-// event — resolves to a sentiment string, or null if skipped. Always
-// resolves (no cancel path): the stage move itself isn't gated on this,
-// only the optional tag is.
+// event — resolves to { sentiment, respondedAt }, either of which can be
+// null/empty. Always resolves (no cancel path): the stage move itself isn't
+// gated on this, only these two optional tags are.
 let pendingReplySentimentResolve = null;
+
+// datetime-local inputs need "YYYY-MM-DDTHH:mm" in the browser's own local
+// time, not an ISO string (which Date#toISOString always renders in UTC).
+function toDatetimeLocalValue(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 async function promptForReplySentiment() {
   return new Promise((resolve) => {
     pendingReplySentimentResolve = resolve;
     $('#register-reply-sentiment-select').value = '';
+    $('#register-reply-sentiment-respondedat').value = toDatetimeLocalValue(new Date());
     $('#register-reply-sentiment-modal').classList.remove('hidden');
   });
 }
@@ -882,7 +891,12 @@ async function promptForReplySentiment() {
 function resolvePendingReplySentiment(sentiment) {
   $('#register-reply-sentiment-modal').classList.add('hidden');
   if (pendingReplySentimentResolve) {
-    pendingReplySentimentResolve(sentiment || null);
+    const respondedAtLocal = $('#register-reply-sentiment-respondedat').value;
+    // The <input> gives local time with no offset — new Date() parses that
+    // as local too, so .toISOString() below converts it to the UTC instant
+    // the server expects without any double-conversion.
+    const respondedAt = respondedAtLocal ? new Date(respondedAtLocal).toISOString() : null;
+    pendingReplySentimentResolve({ sentiment: sentiment || null, respondedAt });
     pendingReplySentimentResolve = null;
   }
 }
