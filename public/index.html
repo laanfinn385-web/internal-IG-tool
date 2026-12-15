@@ -1168,13 +1168,17 @@
       <!-- "What did they say?" — shown when a manual stage move into a
            "register as reply"/"register as positive reply" stage fires a
            reply event, so Analytics' sentiment breakdown can build up over
-           time. Always skippable; a skipped reply just stays untagged. -->
+           time. The sentiment is always skippable; the response time
+           defaults to now and can be left as-is or backdated. -->
       <div id="register-reply-sentiment-modal" class="modal-overlay hidden">
         <div class="modal">
           <h3>What did they say?</h3>
-          <p class="muted">Optional — feeds the "What the replies say" chart in Analytics.</p>
+          <p class="muted">Feeds "What the replies say" and "Response speed" in Analytics.</p>
+          <label>When did they respond?
+            <input type="datetime-local" id="register-reply-sentiment-respondedat">
+          </label>
           <select id="register-reply-sentiment-select">
-            <option value="">Skip</option>
+            <option value="">Skip sentiment</option>
             <option value="interested">Interested</option>
             <option value="neutral">Neutral / question</option>
             <option value="not_interested">Not interested</option>
@@ -1615,6 +1619,12 @@
           <h3>What the replies say</h3>
           <p class="muted">Sentiment of every reply in this period — only ever tagged going forward, so older replies show as untagged.</p>
           <div id="au-sentiment" class="au-bar-list"></div>
+        </div>
+
+        <div class="card">
+          <h3>Response speed vs. moving forward</h3>
+          <p class="muted">How fast you replied after a lead responded, and whether they went on to Phase 3, a conversation, or a booked call. All-time, not scoped to this period — only counts replies with a logged response time, so this fills in from when this was added onward.</p>
+          <div id="au-response-speed" class="au-bar-list"></div>
         </div>
       </div>
     </section>

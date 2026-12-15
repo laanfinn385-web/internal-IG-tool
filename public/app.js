@@ -4637,6 +4637,11 @@ async function loadAnalyticsAudience() {
       valueText: s => s.pctOfReplies != null ? s.pctOfReplies + '%' : '–',
       sub: s => `${s.replies} replies`
     });
+    renderBarList('au-response-speed', data.responseSpeedVsOutcome, {
+      value: b => b.progressedPct || 0,
+      valueText: b => b.replies > 0 ? pctText(b.progressedPct) : '–',
+      sub: b => b.replies > 0 ? `${b.replies} replies · ${b.phase3} → Phase 3 · ${b.inConversation} → In conversation · ${b.callBooked} → Call booked` : 'No data yet'
+    });
   } catch (e) {
     console.error('Failed to load audience analytics', e);
   }
