@@ -2853,8 +2853,14 @@ app.patch('/api/leads/:id', asyncRoute(async (req, res) => {
         } else {
           const defaultSeqId = await getDefaultMessageSequenceId(workspaceId);
           let sequenceId = defaultSeqId;
-          if (current.account_id) {
-            const [acct] = await sql`SELECT message_sequence_id FROM ig_accounts WHERE id = ${current.account_id}`;
+          // This same PATCH may be assigning the account for the first time
+          // (the normal flow when a lead first enters phase1) — current.account_id
+          // is the pre-update value, so b.accountId (the one about to be set)
+          // must be checked first or the cap is computed against the wrong
+          // (or no) account, same as sendAccountId above.
+          const effectiveAccountId = b.accountId || current.account_id;
+          if (effectiveAccountId) {
+            const [acct] = await sql`SELECT message_sequence_id FROM ig_accounts WHERE id = ${effectiveAccountId}`;
             if (acct && acct.message_sequence_id) sequenceId = acct.message_sequence_id;
           }
           const [{ count }] = await sql`SELECT count(*)::int AS count FROM message_sequence_followups WHERE sequence_id = ${sequenceId} AND phase = ${phaseNum}`;
